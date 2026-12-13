@@ -371,16 +371,41 @@ export async function flushOfflineQueue(store: OfflineStore): Promise<OfflineSyn
   return result;
 }
 
+export type OfflineBootstrapResult = "ok" | "auth_required" | "offline" | "error";
+
+/**
+ * Probes whether the Forte server is currently reachable (bypassing the service
+ * worker because `/api/*` is never intercepted). Any HTTP response — including
+ * `401 Unauthorized` — proves network connectivity is live.
+ */
+export async function probeServerReachable(): Promise<"ok" | "auth_required" | "offline" | "error"> {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return "offline";
+  try {
+    const res = await fetch("/api/offline/bootstrap", {
+      method: "GET",
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+    if (res.status === 401) return "auth_required";
+    if (res.ok) return "ok";
+    return "error";
+  } catch {
+    return "offline";
+  }
+}
+
 /**
  * Fetches `/api/offline/bootstrap` and merges server state into IndexedDB
  * without overwriting any locally pending folder, routine, or workout.
  */
-export async function refreshOfflineBootstrap(store: OfflineStore): Promise<boolean> {
+export async function refreshOfflineBootstrap(
+  store: OfflineStore,
+): Promise<OfflineBootstrapResult> {
   const startEpoch = getOfflineStoreEpoch();
   const stale = () => getOfflineStoreEpoch() !== startEpoch;
   const owner = await store.ownerId();
-  if (!owner || owner === LOCAL_GUEST_OWNER) return false;
-  if (typeof navigator !== "undefined" && !navigator.onLine) return false;
+  if (!owner || owner === LOCAL_GUEST_OWNER) return "error";
+  if (typeof navigator !== "undefined" && !navigator.onLine) return "offline";
 
   let response: Response;
   try {
@@ -390,9 +415,11 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
       cache: "no-store",
     });
   } catch {
-    return false;
+    return "offline";
   }
-  if (!response.ok || stale()) return false;
+  if (stale()) return "error";
+  if (response.status === 401) return "auth_required";
+  if (!response.ok) return "error";
 
   const payload = (await response.json()) as {
     profile: OfflineCatalogSnapshot["profile"];
@@ -407,8 +434,8 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
     cachedAt: string;
   };
 
-  if (stale() || payload.profile.id !== owner) return false;
-  if ((await store.ownerId()) !== owner || stale()) return false;
+  if (stale() || payload.profile.id !== owner) return "error";
+  if ((await store.ownerId()) !== owner || stale()) return "error";
 
   const [
     pendingWorkoutIds,
@@ -425,7 +452,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
     store.listRoutines(),
     store.listWorkouts(),
   ]);
-  if (stale()) return false;
+  if (stale()) return "error";
   const pendingWorkoutSet = new Set(pendingWorkoutIds);
   const pendingRoutineSet = new Set(pendingRoutines.map((r) => r.id));
   const pendingFolderSet = new Set(pendingFolders.map((f) => f.id));
@@ -442,7 +469,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
   // Merge folders without clobbering pending local folder edits.
   const remoteFolderIds = new Set<string>();
   for (const rawFolder of payload.folders ?? []) {
-    if (stale()) return false;
+    if (stale()) return "error";
     const folder = hydrateDatesOnFolder(rawFolder);
     remoteFolderIds.add(folder.id);
     if (!pendingFolderSet.has(folder.id)) {
@@ -450,7 +477,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
     }
   }
   for (const local of existingFolders) {
-    if (stale()) return false;
+    if (stale()) return "error";
     if (!remoteFolderIds.has(local.id) && !pendingFolderSet.has(local.id)) {
       await store.deleteFolder(local.id);
     }
@@ -459,7 +486,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
   // Merge routines: keep pending local routines intact; remove non-pending routines deleted on server.
   const remoteRoutineIds = new Set<string>();
   for (const rawRoutine of payload.routines) {
-    if (stale()) return false;
+    if (stale()) return "error";
     const routine = hydrateDatesOnRoutine(rawRoutine);
     remoteRoutineIds.add(routine.id);
     if (!pendingRoutineSet.has(routine.id)) {
@@ -467,7 +494,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
     }
   }
   for (const local of existingRoutines) {
-    if (stale()) return false;
+    if (stale()) return "error";
     if (!remoteRoutineIds.has(local.id) && !pendingRoutineSet.has(local.id)) {
       await store.deleteRoutine(local.id);
     }
@@ -476,7 +503,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
   // Merge active + recent completed workouts without clobbering pending local workouts.
   const remoteWorkoutIds = new Set<string>();
   if (payload.activeWorkout) {
-    if (stale()) return false;
+    if (stale()) return "error";
     const active = hydrateDatesOnWorkout(payload.activeWorkout);
     remoteWorkoutIds.add(active.id);
     if (!pendingWorkoutSet.has(active.id)) {
@@ -484,7 +511,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
     }
   }
   for (const rawWorkout of payload.recentWorkouts) {
-    if (stale()) return false;
+    if (stale()) return "error";
     const workout = hydrateDatesOnWorkout(rawWorkout);
     remoteWorkoutIds.add(workout.id);
     if (!pendingWorkoutSet.has(workout.id)) {
@@ -492,7 +519,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
     }
   }
   for (const local of existingWorkouts) {
-    if (stale()) return false;
+    if (stale()) return "error";
     if (
       local.ended_at === null &&
       !remoteWorkoutIds.has(local.id) &&
@@ -501,7 +528,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
       await store.deleteWorkout(local.id);
     }
   }
-  if (stale()) return false;
+  if (stale()) return "error";
 
   // Warm the offline shell + full catalog thumbnails for PWA offline use.
   const slugs = new Set<string>();
@@ -520,7 +547,7 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
   }
   warmOfflineShell([...slugs]);
 
-  return true;
+  return "ok";
 }
 
 /**
