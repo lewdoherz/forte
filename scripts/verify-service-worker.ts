@@ -297,6 +297,13 @@ check(
   !stores.has("forte-private-v5") || stores.get("forte-private-v5")?.entries.size === 0,
 );
 
+const navTimeoutMatch = /NAV_TIMEOUT_MS\s*=\s*(\d+)/.exec(source);
+check(
+  "online navigation timeout is at least 8 seconds so mobile/VPN cold starts do not fall back prematurely",
+  Boolean(navTimeoutMatch && Number(navTimeoutMatch[1]) >= 8000),
+  `NAV_TIMEOUT_MS=${navTimeoutMatch?.[1] ?? "missing"}`,
+);
+
 console.log(output.join("\n"));
 if (failed > 0) {
   console.error(`\n${failed} service-worker verification check${failed === 1 ? "" : "s"} failed.`);

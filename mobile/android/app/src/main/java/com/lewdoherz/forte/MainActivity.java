@@ -181,8 +181,10 @@ public final class MainActivity extends ComponentActivity {
             if (bundled != null) return bundled;
         }
 
-        // 2. When offline (or after a network failure), serve the full normal Forte offline-first app shell immediately.
-        if (isMainFrame && isOfflineNavigableAppPath(path) && (isOfflineNow() || offlineModeForced || "/offline-app".equals(path))) {
+        // 2. Serve the bundled offline-first app shell immediately for `/offline-app`
+        //    (explicit fallback after a network error) or for any app route while offline.
+        //    Never trap live routes (`/`, `/account`, `/sign-in`, etc.) in offline mode when online.
+        if (isMainFrame && ("/offline-app".equals(path) || (isOfflineNavigableAppPath(path) && isOfflineNow()))) {
             WebResourceResponse shell = openBundledResponse(BUNDLE_ROOT + "/offline-app.html", "text/html");
             if (shell != null) return shell;
         }
@@ -197,8 +199,11 @@ public final class MainActivity extends ComponentActivity {
         RestTimerReceiver.ensureChannels(this);
         if (state != null) {
             String savedPage = state.getString("lastPage");
-            if (savedPage != null && sameOrigin(Uri.parse(savedPage))) {
-                lastPage = savedPage;
+            if (savedPage != null) {
+                Uri savedUri = Uri.parse(savedPage);
+                if (sameOrigin(savedUri) && !"/offline-app".equals(savedUri.getPath())) {
+                    lastPage = savedPage;
+                }
             }
             browserAway = state.getBoolean("browserAway");
             browserLaunched = state.getBoolean("browserLaunched");
@@ -241,6 +246,13 @@ public final class MainActivity extends ComponentActivity {
         error.setVisibility(View.GONE);
         createWebView();
         boolean restored = state != null && web.restoreState(state) != null;
+        if (restored && !isOfflineNow()) {
+            String restoredUrl = web.getUrl();
+            if (restoredUrl != null && "/offline-app".equals(Uri.parse(restoredUrl).getPath())) {
+                offlineModeForced = false;
+                web.loadUrl(lastPage);
+            }
+        }
         if (!restored) {
             if (isOfflineNow() && hasBundledAsset(BUNDLE_ROOT + "/offline-app.html")) {
                 offlineModeForced = true;
@@ -761,7 +773,7 @@ public final class MainActivity extends ComponentActivity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
                 Uri parsed = Uri.parse(url);
-                if (sameOrigin(parsed)) {
+                if (sameOrigin(parsed) && !"/offline-app".equals(parsed.getPath())) {
                     lastPage = url;
                 }
             }
@@ -822,8 +834,11 @@ public final class MainActivity extends ComponentActivity {
     @Override
     protected void onSaveInstanceState(Bundle state) {
         String currentPage = web == null ? null : web.getUrl();
-        if (currentPage != null && sameOrigin(Uri.parse(currentPage))) {
-            lastPage = currentPage;
+        if (currentPage != null) {
+            Uri currentUri = Uri.parse(currentPage);
+            if (sameOrigin(currentUri) && !"/offline-app".equals(currentUri.getPath())) {
+                lastPage = currentPage;
+            }
         }
         state.putString("lastPage", lastPage);
         state.putBoolean("browserAway", browserAway || browserLaunched);

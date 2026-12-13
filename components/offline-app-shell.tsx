@@ -17,6 +17,7 @@ import {
   duplicateRoutineOffline,
   flushOfflineQueue,
   organizeRoutinesOffline,
+  probeServerReachable,
   readOfflineSyncSnapshot,
   refreshOfflineBootstrap,
   saveRoutineFolderOffline,
@@ -91,6 +92,7 @@ export function OfflineAppShell() {
   const [loading, setLoading] = useState(true);
   // Start conservatively offline until a live server sync/probe succeeds.
   const [online, setOnline] = useState(false);
+  const [checkingConnection, setCheckingConnection] = useState(false);
   const [ownerId, setOwnerId] = useState<string>(LOCAL_GUEST_OWNER);
   const [store, setStore] = useState<OfflineStore | null>(null);
   const [catalog, setCatalog] = useState<OfflineCatalogSnapshot | undefined>(undefined);
@@ -141,25 +143,45 @@ export function OfflineAppShell() {
 
   const attemptSync = useCallback(
     async (activeStore: OfflineStore, activeOwner: string) => {
-      if (activeOwner === LOCAL_GUEST_OWNER) return null;
-      const snap = await flushOfflineQueue(activeStore);
-      setSyncSnap(snap);
-      if (snap.status === "auth_required") {
-        setOnline(true);
+      setCheckingConnection(true);
+      try {
+        if (activeOwner === LOCAL_GUEST_OWNER) {
+          const probe = await probeServerReachable();
+          setOnline(probe !== "offline");
+          return null;
+        }
+        const snap = await flushOfflineQueue(activeStore);
+        setSyncSnap(snap);
+        if (snap.status === "auth_required") {
+          setOnline(true);
+          return snap;
+        }
+        if (snap.status === "offline" || snap.error === "network") {
+          setOnline(false);
+          return snap;
+        }
+        const bootstrap = await refreshOfflineBootstrap(activeStore);
+        if (bootstrap === "ok") {
+          setOnline(true);
+          await reloadLocalState(activeStore, activeOwner);
+        } else if (bootstrap === "auth_required") {
+          setOnline(true);
+          const authSnap: OfflineSyncSnapshot = {
+            ...snap,
+            status: "auth_required",
+            error: "unauthorized",
+          };
+          setSyncSnap(authSnap);
+          return authSnap;
+        } else if (bootstrap === "offline") {
+          setOnline(false);
+        } else if (snap.status === "synced" && snap.pendingCount === 0) {
+          setOnline(false);
+        }
         return snap;
+      } finally {
+        setCheckingConnection(false);
       }
-      if (snap.status === "offline" || snap.error === "network") {
-        setOnline(false);
-        return snap;
-      }
-      const refreshed = await refreshOfflineBootstrap(activeStore);
-      if (refreshed) {
-        setOnline(true);
-        await reloadLocalState(activeStore, activeOwner);
-      } else if (snap.status === "synced" && snap.pendingCount === 0) {
-        setOnline(false);
-      }
-      return snap;
     },
     [reloadLocalState],
   );
@@ -219,7 +241,7 @@ export function OfflineAppShell() {
         setScreen(initialScreenFromPath());
         setLoading(false);
 
-        if (navigator.onLine && targetOwner !== LOCAL_GUEST_OWNER) {
+        if (navigator.onLine) {
           void attemptSync(targetStore, targetOwner);
         }
       } catch {
@@ -234,18 +256,13 @@ export function OfflineAppShell() {
 
   useEffect(() => {
     const onOnline = () => {
-      if (store && ownerId !== LOCAL_GUEST_OWNER) {
+      if (store) {
         void attemptSync(store, ownerId);
       }
     };
     const onOffline = () => setOnline(false);
     const onVisibility = () => {
-      if (
-        document.visibilityState === "visible" &&
-        navigator.onLine &&
-        store &&
-        ownerId !== LOCAL_GUEST_OWNER
-      ) {
+      if (document.visibilityState === "visible" && navigator.onLine && store) {
         void attemptSync(store, ownerId);
       }
     };
@@ -259,17 +276,25 @@ export function OfflineAppShell() {
     };
   }, [attemptSync, ownerId, store]);
 
-  // Periodic reconnect retry while pending work exists.
+  // Periodic reconnect retry while pending work exists OR while the browser
+  // reports online but the initial connectivity probe hasn't succeeded yet.
   useEffect(() => {
-    if (!store || ownerId === LOCAL_GUEST_OWNER) return;
-    if (!syncSnap || syncSnap.pendingCount === 0 || syncSnap.status === "auth_required") return;
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
-        void attemptSync(store, ownerId);
-      }
-    }, 3000);
+    if (!store) return;
+    const hasPending =
+      ownerId !== LOCAL_GUEST_OWNER &&
+      Boolean(syncSnap && syncSnap.pendingCount > 0 && syncSnap.status !== "auth_required");
+    const needsOnlineProbe = !online;
+    if (!hasPending && !needsOnlineProbe) return;
+    const interval = window.setInterval(
+      () => {
+        if (document.visibilityState === "visible" && navigator.onLine) {
+          void attemptSync(store, ownerId);
+        }
+      },
+      hasPending ? 3000 : 10_000,
+    );
     return () => window.clearInterval(interval);
-  }, [attemptSync, ownerId, store, syncSnap]);
+  }, [attemptSync, online, ownerId, store, syncSnap]);
 
   const activeWorkout = useMemo(
     () => workouts.find((w) => w.ended_at === null) ?? null,
@@ -1166,7 +1191,22 @@ export function OfflineAppShell() {
                       ? t("offline.status.pendingCount", { count: pendingCount })
                       : t("offline.status.allSynced")}
                   </p>
-                  {online ? (
+                  {isAuthRequired ? (
+                    <div className="space-y-3">
+                      <div className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--warning-text)]">
+                        <p className="font-semibold">{t("offline.badge.authRequired")}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          window.location.assign(new URL("/sign-in", window.location.origin).href)
+                        }
+                        className="training-action min-h-11 w-full rounded-xl px-4 text-sm font-bold"
+                      >
+                        {t("offline.status.signInToSync")}
+                      </button>
+                    </div>
+                  ) : online ? (
                     <div className="flex flex-wrap gap-2">
                       {pendingCount > 0 ? (
                         <button
@@ -1189,9 +1229,21 @@ export function OfflineAppShell() {
                       </button>
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--warning-text)]">
-                      <p className="font-semibold">{t("account.offline.banner")}</p>
-                      <p className="mt-1 opacity-90">{t("account.offline.requiresConnection")}</p>
+                    <div className="space-y-3">
+                      <div className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-xs text-[var(--warning-text)]">
+                        <p className="font-semibold">{t("account.offline.banner")}</p>
+                        <p className="mt-1 opacity-90">{t("account.offline.requiresConnection")}</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={checkingConnection || isSyncing}
+                        onClick={() => void attemptSync(store, ownerId)}
+                        className="min-h-11 rounded-xl border border-[var(--border-strong)] px-4 text-sm font-semibold hover:bg-[var(--bg-surface-hover)] disabled:opacity-50"
+                      >
+                        {checkingConnection
+                          ? t("offline.status.checkingConnection")
+                          : t("offline.status.checkConnection")}
+                      </button>
                     </div>
                   )}
                 </>

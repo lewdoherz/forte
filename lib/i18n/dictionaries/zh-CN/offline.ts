@@ -29,6 +29,8 @@ export const offline = {
   "offline.status.retrySync": "重试同步",
   "offline.status.signInToSync": "登录并同步",
   "offline.status.backOnline": "已恢复联网 · 打开在线视图",
+  "offline.status.checkConnection": "检查网络连接",
+  "offline.status.checkingConnection": "正在检查…",
   "offline.fresh.title": "随时可以开始",
   "offline.fresh.body":
     "此设备尚未完成首次联网设置。联网登录一次即可同步你的账户、训练计划和历史记录以支持完整离线使用；也可以立即在本设备上本地使用 forte。",

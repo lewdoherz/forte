@@ -21,7 +21,7 @@ const CLEAR_PRIVATE_CACHE_MESSAGE = "clear-private-cache";
 const CACHE_PRIVATE_ROUTE_MESSAGE = "cache-private-route";
 const WARM_OFFLINE_SHELL_MESSAGE = "warm-offline-shell";
 const OFFLINE_APP_PATH = "/offline-app";
-const NAV_TIMEOUT_MS = 2500;
+const NAV_TIMEOUT_MS = 8000;
 
 const CORE_STATIC_PATHS = [
   "/offline-catalog.json",

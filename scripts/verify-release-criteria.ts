@@ -441,6 +441,25 @@ try {
   const afterResignIn = await pool.query("SELECT id FROM routine WHERE title = 'Session Expiry Routine'");
   check("Re-signing in as the same account syncs preserved pending work", afterResignIn.rows.length === 1);
 
+  // Regression for v1.2.2: when online on /offline-app with pendingCount === 0
+  // and an expired session (401 from /api/offline/bootstrap), Settings must show
+  // "Sign in to sync" rather than falsely claiming "You are offline".
+  await pool.query("DELETE FROM session");
+  await page.goto("/offline-app", { waitUntil: "domcontentloaded", timeout: 20_000 });
+  await page.getByRole("button", { name: "Settings & account", exact: true }).click();
+  await page.waitForFunction(
+    () => document.body.innerText.includes("Sign in to sync"),
+    undefined,
+    { timeout: 15_000 },
+  );
+  const expiredZeroPendingText = await page.evaluate(() => document.body.innerText);
+  check(
+    "Expired session with zero pending changes on /offline-app shows 'Sign in to sync' instead of 'You are offline'",
+    expiredZeroPendingText.includes("Sign in to sync") &&
+      !expiredZeroPendingText.includes("You are offline. Appearance and rest-timer"),
+  );
+  await signIn(page);
+
   // =========================================================================
   // 5. Pending offline protection across sign-out, account switch, & interrupted retry
   // =========================================================================

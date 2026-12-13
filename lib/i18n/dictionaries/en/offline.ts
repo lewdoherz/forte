@@ -28,6 +28,8 @@ export const offline = {
   "offline.status.retrySync": "Retry sync",
   "offline.status.signInToSync": "Sign in to sync",
   "offline.status.backOnline": "Connected · open online view",
+  "offline.status.checkConnection": "Check connection",
+  "offline.status.checkingConnection": "Checking…",
   "offline.fresh.title": "Ready when you are",
   "offline.fresh.body":
     "This device has not completed first-time online setup yet. Connect once and sign in to sync your account, routines, and history for full offline use — or start using forte locally on this device right now.",
