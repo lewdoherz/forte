@@ -33,8 +33,29 @@ export interface OfflineSyncSnapshot {
 }
 
 export const OFFLINE_SYNC_EVENT = "forte:offline-sync-status";
+export const SIGN_OUT_START_EVENT = "forte:sign-out-start";
 
 let inflightSync: Promise<OfflineSyncSnapshot> | null = null;
+let signOutInProgress = false;
+
+/**
+ * Halts background sync timers and waits for any in-flight sync cycle to settle
+ * before sign-out or account deletion vaults and clears `forte-offline`.
+ */
+export async function beginOfflineSignOut(): Promise<void> {
+  signOutInProgress = true;
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(SIGN_OUT_START_EVENT));
+  }
+  const pending = inflightSync;
+  if (pending) {
+    await pending.catch(() => {});
+  }
+}
+
+export function endOfflineSignOut(): void {
+  signOutInProgress = false;
+}
 
 function hydrateDatesOnWorkout(raw: unknown): LoggedWorkout {
   const w = raw as LoggedWorkout & {
@@ -508,8 +529,20 @@ export async function refreshOfflineBootstrap(store: OfflineStore): Promise<bool
  * 2. Refreshes the offline catalog/folders/routines/history snapshot and warms the SW.
  */
 export async function syncOfflineData(userId?: string): Promise<OfflineSyncSnapshot> {
+  if (signOutInProgress) {
+    return {
+      status: "idle",
+      pendingCount: 0,
+      pendingWorkoutIds: [],
+      pendingRoutineIds: [],
+      pendingFolderIds: [],
+      lastSyncedAt: null,
+      error: null,
+    };
+  }
   if (inflightSync) return inflightSync;
   const run = (async (): Promise<OfflineSyncSnapshot> => {
+    const startEpoch = getOfflineStoreEpoch();
     let store: OfflineStore | null = null;
     if (userId) {
       store = await openOfflineStore(userId);
@@ -517,7 +550,7 @@ export async function syncOfflineData(userId?: string): Promise<OfflineSyncSnaps
       const existing = await openExistingOfflineStore();
       store = existing?.store ?? null;
     }
-    if (!store) {
+    if (!store || signOutInProgress || getOfflineStoreEpoch() !== startEpoch) {
       return {
         status: "idle",
         pendingCount: 0,
@@ -530,7 +563,12 @@ export async function syncOfflineData(userId?: string): Promise<OfflineSyncSnaps
     }
 
     const flushResult = await flushOfflineQueue(store);
-    if (flushResult.status !== "auth_required" && flushResult.status !== "offline") {
+    if (
+      !signOutInProgress &&
+      getOfflineStoreEpoch() === startEpoch &&
+      flushResult.status !== "auth_required" &&
+      flushResult.status !== "offline"
+    ) {
       await refreshOfflineBootstrap(store);
     }
     return flushResult;

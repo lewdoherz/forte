@@ -1,4 +1,5 @@
 import { ExerciseVideo } from "@/components/exercise-media";
+import { sanitizeHowTo } from "@/lib/builtin-catalog";
 import { getI18n } from "@/lib/i18n/server";
 
 /**
@@ -44,12 +45,13 @@ export async function ExerciseHowTo({
   /** The raw `how_to` body, or null when the exercise has no instructions. */
   howTo: string | null;
 }) {
-  const { t } = await getI18n();
+  const { locale, t } = await getI18n();
+  const cleanedHowTo = sanitizeHowTo(howTo, slug, locale);
 
   // Neither a clip nor a body: say so on purpose, instead of leaving a blank
   // panel that reads as a rendering bug. Custom exercises land here until their
   // author writes instructions.
-  if (!videoUrl && !howTo) {
+  if (!videoUrl && !cleanedHowTo) {
     return (
       <div className="rounded-xl border border-dashed border-zinc-300 bg-white px-6 py-10 text-center">
         <p className="text-sm font-medium text-zinc-700">
@@ -60,7 +62,7 @@ export async function ExerciseHowTo({
     );
   }
 
-  const steps = splitNumberedSteps(howTo);
+  const steps = splitNumberedSteps(cleanedHowTo);
 
   return (
     <div className="space-y-6">
@@ -72,11 +74,11 @@ export async function ExerciseHowTo({
             <li key={index}>{step}</li>
           ))}
         </ol>
-      ) : howTo ? (
+      ) : cleanedHowTo ? (
         // Source text with its own line breaks: preserving them is the whole
         // point, so it must not be reflowed.
         <p className="whitespace-pre-line rounded-xl border border-zinc-200 bg-white p-4 text-sm leading-relaxed shadow-sm">
-          {howTo}
+          {cleanedHowTo}
         </p>
       ) : (
         <p className="text-sm text-zinc-500">

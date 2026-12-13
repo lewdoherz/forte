@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTestDatabase } from "../schema/tests/harness";
+import { sanitizeHowTo } from "../lib/builtin-catalog";
 
 function deterministicSlugUuid(slug: string): string {
   const hash = createHash("sha256").update(`forte:catalog:v1:${slug}`).digest();
@@ -84,8 +85,8 @@ async function main() {
         primary_muscle: ex.primary_muscle,
         secondary_muscles: ex.secondary_muscles,
         equipment: ex.equipment,
-        how_to: ex.how_to,
-        how_to_zh: ex.how_to_zh,
+        how_to: sanitizeHowTo(ex.how_to, ex.slug, "en"),
+        how_to_zh: sanitizeHowTo(ex.how_to_zh, ex.slug, "zh-CN"),
         media_url: ex.media_url,
         has_thumbnail: thumbFiles.has(ex.slug),
         duration_record_direction: ex.duration_record_direction,

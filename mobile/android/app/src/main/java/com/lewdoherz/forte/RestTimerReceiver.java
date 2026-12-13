@@ -20,20 +20,47 @@ public final class RestTimerReceiver extends BroadcastReceiver {
     public static final String EXTRA_VIBRATE = "vibrate";
     public static final long[] VIBRATION_PATTERN = new long[]{0, 220, 100, 260};
 
+    private static final String PREFS_NAME = "forte_rest_timer_state";
+    private static final String PREF_LAST_ALERTED_KEY = "last_alerted_key";
     private static volatile String lastAlertedKey = null;
 
-    public static synchronized void markKeyAlerted(String key) {
+    public static synchronized void markKeyAlerted(Context context, String key) {
         if (key != null && !key.isEmpty()) {
             lastAlertedKey = key;
+            if (context != null) {
+                context.getApplicationContext()
+                        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putString(PREF_LAST_ALERTED_KEY, key)
+                        .apply();
+            }
         }
     }
 
-    public static synchronized boolean isKeyAlerted(String key) {
-        return key != null && !key.isEmpty() && key.equals(lastAlertedKey);
+    public static synchronized boolean isKeyAlerted(Context context, String key) {
+        if (key == null || key.isEmpty()) return false;
+        if (key.equals(lastAlertedKey)) return true;
+        if (context != null) {
+            String persisted = context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(PREF_LAST_ALERTED_KEY, null);
+            if (key.equals(persisted)) {
+                lastAlertedKey = persisted;
+                return true;
+            }
+        }
+        return false;
     }
 
-    public static synchronized void clearLastAlertedKey() {
+    public static synchronized void clearLastAlertedKey(Context context) {
         lastAlertedKey = null;
+        if (context != null) {
+            context.getApplicationContext()
+                    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(PREF_LAST_ALERTED_KEY)
+                    .apply();
+        }
     }
 
     public static String channelIdFor(boolean sound, boolean vibrate) {
@@ -109,8 +136,8 @@ public final class RestTimerReceiver extends BroadcastReceiver {
             String title,
             String body
     ) {
-        if (isKeyAlerted(key)) return;
-        markKeyAlerted(key);
+        if (isKeyAlerted(context, key)) return;
+        markKeyAlerted(context, key);
 
         if (!sound && !vibrate) return;
         if (title == null || title.isEmpty()) title = "Rest finished";

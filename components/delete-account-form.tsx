@@ -4,6 +4,7 @@ import { useActionState, useCallback } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { AccountActionState } from "@/lib/account-actions";
 import { clearOfflineClientData } from "@/lib/offline-store";
+import { beginOfflineSignOut, endOfflineSignOut } from "@/lib/offline-sync";
 
 type FormAction = (
   prev: AccountActionState | null,
@@ -24,10 +25,17 @@ export function DeleteAccountForm({ action }: { action: FormAction }) {
       // before the server account and session disappear. "DELETE" is the token
       // the action compares against, so it is the same in every language.
       if (String(formData.get("confirmation") ?? "").trim() === "DELETE") {
+        await beginOfflineSignOut();
         try {
           await clearOfflineClientData({ discardPending: true });
         } catch {
+          endOfflineSignOut();
           return { error: t("account.danger.offlineError") };
+        }
+        try {
+          return await action(prev, formData);
+        } finally {
+          endOfflineSignOut();
         }
       }
       return action(prev, formData);

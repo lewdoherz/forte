@@ -603,7 +603,21 @@ public final class MainActivity extends ComponentActivity {
 
         @JavascriptInterface
         public String triggerForegroundRestAlert(String key, boolean sound, boolean vibrate) {
-            RestTimerReceiver.markKeyAlerted(key);
+            if (RestTimerReceiver.isKeyAlerted(getApplicationContext(), key)) {
+                runOnUiThread(MainActivity.this::cancelRestAlarm);
+                JSONObject already = new JSONObject();
+                try {
+                    already.put("soundRequested", sound);
+                    already.put("soundDelivered", false);
+                    already.put("vibrateRequested", vibrate);
+                    already.put("vibrateDelivered", false);
+                    already.put("alreadyAlerted", true);
+                    already.put("blockedReasons", new JSONArray());
+                } catch (Exception ignored) {
+                }
+                return already.toString();
+            }
+            RestTimerReceiver.markKeyAlerted(getApplicationContext(), key);
             runOnUiThread(MainActivity.this::cancelRestAlarm);
             return triggerLocalAlertWithReport(sound, vibrate);
         }
