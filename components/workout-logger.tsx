@@ -12,6 +12,7 @@ import {
 } from "@/lib/offline-store";
 import { workoutToSyncPayload } from "@/lib/offline-sync";
 import {
+  cancelNativeRestAlert,
   DEFAULT_REST_PREFS,
   readRestPreferences,
   REST_PREFS_EVENT,
@@ -602,6 +603,7 @@ export function WorkoutLogger({
         };
         await commit(finishedDoc);
       }
+      cancelNativeRestAlert();
       if (debounceRef.current !== null) {
         window.clearTimeout(debounceRef.current);
         debounceRef.current = null;
@@ -640,6 +642,7 @@ export function WorkoutLogger({
       }
     }
 
+    cancelNativeRestAlert();
     cancelRetry();
     if (debounceRef.current !== null) {
       window.clearTimeout(debounceRef.current);

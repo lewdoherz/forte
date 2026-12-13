@@ -17,6 +17,8 @@ import {
 import {
   cancelNativeRestAlert,
   DEFAULT_REST_PREFS,
+  openNativeExactAlarmSettings,
+  readNativeRestAlertStatus,
   readRestPreferences,
   REST_PREFS_EVENT,
   scheduleNativeRestAlert,
@@ -70,13 +72,31 @@ export function RestTimer({
   const { t } = useI18n();
   const storageKey = restCountdownStorageKey(workoutId, userId);
   const snapshotRef = useRef<TimerSnapshot | null>(null);
+  const workoutActiveRef = useRef(workoutActive);
   const [snapshot, setSnapshot] = useState<TimerSnapshot | null>(null);
+  const [exactAlarmOff, setExactAlarmOff] = useState(false);
   const prefsRef = useRef<RestPreferences>(DEFAULT_REST_PREFS);
   const validIdsKey = JSON.stringify(validAnchorIds ?? null);
 
   useEffect(() => {
+    workoutActiveRef.current = workoutActive;
+  }, [workoutActive]);
+
+  useEffect(() => {
     const syncPrefs = () => {
       prefsRef.current = readRestPreferences(userId);
+      const nativeStatus = readNativeRestAlertStatus(
+        prefsRef.current.soundEnabled,
+        prefsRef.current.vibrationEnabled,
+      );
+      setExactAlarmOff(
+        Boolean(
+          nativeStatus &&
+            nativeStatus.platform === "android" &&
+            !nativeStatus.exactAlarmsAllowed &&
+            (prefsRef.current.soundEnabled || prefsRef.current.vibrationEnabled),
+        ),
+      );
       const current = snapshotRef.current?.state.current;
       if (workoutActive && current?.phase === "running") {
         scheduleNativeRestAlert({
@@ -91,7 +111,11 @@ export function RestTimer({
     };
     syncPrefs();
     window.addEventListener(REST_PREFS_EVENT, syncPrefs);
-    return () => window.removeEventListener(REST_PREFS_EVENT, syncPrefs);
+    window.addEventListener("focus", syncPrefs);
+    return () => {
+      window.removeEventListener(REST_PREFS_EVENT, syncPrefs);
+      window.removeEventListener("focus", syncPrefs);
+    };
   }, [userId, workoutActive, t]);
 
   useEffect(() => {
@@ -180,7 +204,13 @@ export function RestTimer({
 
   useEffect(() => {
     return () => {
-      cancelNativeRestAlert();
+      // Preserve scheduled locked-screen alarms when the user minimizes an active workout
+      // (which unmounts the logger while the rest countdown is still running).
+      const stillRunning =
+        workoutActiveRef.current && snapshotRef.current?.state.current?.phase === "running";
+      if (!stillRunning) {
+        cancelNativeRestAlert();
+      }
     };
   }, []);
 
@@ -295,6 +325,18 @@ export function RestTimer({
           </button>
         </div>
       )}
+      {!finished && exactAlarmOff ? (
+        <div className="mt-1.5 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-1.5 text-[11px] text-[var(--text-muted)]">
+          <span>{t("offline.rest.diag.exactAlarmOff")}</span>
+          <button
+            type="button"
+            onClick={() => openNativeExactAlarmSettings()}
+            className="shrink-0 font-semibold text-[var(--accent-text)] underline underline-offset-2"
+          >
+            {t("offline.rest.diag.openExactAlarms")}
+          </button>
+        </div>
+      ) : null}
     </section>
   );
 }

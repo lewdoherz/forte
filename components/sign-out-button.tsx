@@ -4,7 +4,12 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { clearOfflineClientData, readActivePendingCount } from "@/lib/offline-store";
-import { OFFLINE_SYNC_EVENT, syncOfflineData } from "@/lib/offline-sync";
+import {
+  beginOfflineSignOut,
+  endOfflineSignOut,
+  OFFLINE_SYNC_EVENT,
+  syncOfflineData,
+} from "@/lib/offline-sync";
 import { useI18n } from "@/lib/i18n/context";
 import type { MessageKey } from "@/lib/i18n";
 
@@ -67,16 +72,21 @@ export function SignOutButton() {
         onClick={async () => {
           setErrorKey(null);
           try {
-            // Preserve unsynced pending edits in this account's private vault,
-            // then wipe active IndexedDB and private SW caches before sign-out.
-            await clearOfflineClientData();
-          } catch {
-            setErrorKey("auth.error.offlineClearFailed");
-            return;
+            // Stop background sync timers & await any in-flight sync first so
+            // nothing can re-open or unvault `forte-offline` during sign-out.
+            await beginOfflineSignOut();
+            try {
+              await clearOfflineClientData();
+            } catch {
+              setErrorKey("auth.error.offlineClearFailed");
+              return;
+            }
+            await authClient.signOut();
+            router.push("/sign-in");
+            router.refresh();
+          } finally {
+            endOfflineSignOut();
           }
-          await authClient.signOut();
-          router.push("/sign-in");
-          router.refresh();
         }}
         className="h-11 rounded-md border border-red-300 bg-white px-4 text-sm font-medium text-red-700"
       >

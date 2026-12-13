@@ -6,6 +6,7 @@ import type { LoggedWorkout } from "@/lib/workout-sync";
 import { BodyHeatmap } from "@/components/body-heatmap";
 import { ClientProgressChart } from "@/components/client-progress-chart";
 import { ExerciseThumbnail, ExerciseVideo } from "@/components/exercise-media";
+import { sanitizeHowTo } from "@/lib/builtin-catalog";
 import { exerciseTypeLabel } from "@/lib/exercise-types";
 import {
   computeLocalExerciseHistory,
@@ -185,7 +186,11 @@ export function ExerciseDetailView({
   }, [exercise.primary_muscle, exercise.secondary_muscles]);
 
   const secondaryLabels = exercise.secondary_muscles.map((c) => muscleNames.get(c) ?? c);
-  const steps = useMemo(() => splitNumberedSteps(exercise.how_to), [exercise.how_to]);
+  const cleanedHowTo = useMemo(
+    () => sanitizeHowTo(exercise.how_to, exercise.slug, locale),
+    [exercise.how_to, exercise.slug, locale],
+  );
+  const steps = useMemo(() => splitNumberedSteps(cleanedHowTo), [cleanedHowTo]);
   const stats = useMemo(
     () => computeLocalExerciseStats(workouts, exercise, range, timeZone),
     [workouts, exercise, range, timeZone],
@@ -318,9 +323,9 @@ export function ExerciseDetailView({
                 <li key={index}>{step}</li>
               ))}
             </ol>
-          ) : exercise.how_to ? (
+          ) : cleanedHowTo ? (
             <p className="training-panel whitespace-pre-line rounded-2xl p-4 text-sm leading-relaxed text-[var(--text-muted)]">
-              {exercise.how_to}
+              {cleanedHowTo}
             </p>
           ) : (
             <div className="training-panel rounded-2xl border-dashed p-6 text-center text-sm text-[var(--text-muted)]">

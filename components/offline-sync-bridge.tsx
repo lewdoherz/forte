@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
 import {
   OFFLINE_SYNC_EVENT,
+  SIGN_OUT_START_EVENT,
   syncOfflineData,
   type OfflineSyncSnapshot,
 } from "@/lib/offline-sync";
@@ -37,6 +38,7 @@ export function OfflineSyncBridge({ userId }: { userId: string }) {
   const [importingGuest, setImportingGuest] = useState(false);
   const [guestNotice, setGuestNotice] = useState<string | null>(null);
   const lastBootstrapPathRef = useRef<string | null>(null);
+  const signedOutRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -77,9 +79,14 @@ export function OfflineSyncBridge({ userId }: { userId: string }) {
       if (active && detail) setSnapshot(detail);
     };
 
+    const onSignOutStart = () => {
+      signedOutRef.current = true;
+    };
+
     const run = async (refreshIfDrained: boolean) => {
+      if (signedOutRef.current) return;
       const result = await syncOfflineData(userId);
-      if (!active) return;
+      if (!active || signedOutRef.current) return;
       setSnapshot(result);
       if (refreshIfDrained && (result.flushedCount ?? 0) > 0 && result.pendingCount === 0) {
         router.refresh();
@@ -101,6 +108,7 @@ export function OfflineSyncBridge({ userId }: { userId: string }) {
       }
     };
 
+    window.addEventListener(SIGN_OUT_START_EVENT, onSignOutStart);
     window.addEventListener(OFFLINE_SYNC_EVENT, onSyncEvent);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
@@ -109,6 +117,7 @@ export function OfflineSyncBridge({ userId }: { userId: string }) {
     return () => {
       active = false;
       window.clearTimeout(initialTimer);
+      window.removeEventListener(SIGN_OUT_START_EVENT, onSignOutStart);
       window.removeEventListener(OFFLINE_SYNC_EVENT, onSyncEvent);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
@@ -137,7 +146,10 @@ export function OfflineSyncBridge({ userId }: { userId: string }) {
     }
     if (lastBootstrapPathRef.current === pathname) return;
     lastBootstrapPathRef.current = pathname;
-    void syncOfflineData(userId).then((res) => setSnapshot(res));
+    if (signedOutRef.current) return;
+    void syncOfflineData(userId).then((res) => {
+      if (!signedOutRef.current) setSnapshot(res);
+    });
   }, [online, pathname, userId]);
 
   useEffect(() => {
@@ -145,8 +157,9 @@ export function OfflineSyncBridge({ userId }: { userId: string }) {
       return;
     }
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && navigator.onLine) {
+      if (!signedOutRef.current && document.visibilityState === "visible" && navigator.onLine) {
         void syncOfflineData(userId).then((res) => {
+          if (signedOutRef.current) return;
           setSnapshot(res);
           if ((res.flushedCount ?? 0) > 0 && res.pendingCount === 0) {
             router.refresh();

@@ -33,15 +33,38 @@ export function ExerciseThumbnail({
 }) {
   const box = THUMBNAIL_SIZES[size];
   const ref = useRef<HTMLImageElement>(null);
-  const [status, setStatus] = useState<"pending" | "loaded" | "failed">("pending");
+  const [state, setState] = useState<{ slug: string; status: "pending" | "loaded" | "failed" }>({
+    slug,
+    status: "pending",
+  });
+  const status = state.slug === slug ? state.status : "pending";
 
   useEffect(() => {
     const image = ref.current;
     if (!image || !image.complete) return;
-    setStatus(image.naturalWidth === 0 ? "failed" : "loaded");
+    setState({ slug, status: image.naturalWidth === 0 ? "failed" : "loaded" });
   }, [slug]);
 
-  if (status === "failed") return null;
+  if (status === "failed") {
+    return (
+      <span
+        aria-hidden="true"
+        className={`exercise-thumb-frame inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-muted)] shadow-xs ${box.frame}`}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className={size === "md" ? "h-7 w-7" : "h-5 w-5"}
+        >
+          <path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" />
+        </svg>
+      </span>
+    );
+  }
 
   return (
     <span
@@ -58,8 +81,8 @@ export function ExerciseThumbnail({
         height={box.pixels}
         loading="lazy"
         decoding="async"
-        onLoad={() => setStatus("loaded")}
-        onError={() => setStatus("failed")}
+        onLoad={() => setState({ slug, status: "loaded" })}
+        onError={() => setState({ slug, status: "failed" })}
         className="h-full w-full object-contain"
       />
     </span>

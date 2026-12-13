@@ -8,6 +8,7 @@ import { pickNullableText, pickText } from "./i18n/content";
 import { DEFAULT_LOCALE, createTranslator, getMessages, type Translate } from "./i18n";
 import type { Locale } from "./i18n/config";
 import { getLocaleSafe } from "./i18n/server";
+import { sanitizeHowTo } from "./builtin-catalog";
 
 /**
  * The create/edit form's input. The title is trimmed to 1..120 characters; the
@@ -114,7 +115,7 @@ function localizeExercise(row: ExerciseTemplate, locale: Locale): ExerciseTempla
   return {
     ...row,
     title: pickText(locale, row.title, row.title_zh),
-    how_to: pickNullableText(locale, row.how_to, row.how_to_zh),
+    how_to: sanitizeHowTo(pickNullableText(locale, row.how_to, row.how_to_zh), row.slug, locale),
   };
 }
 
