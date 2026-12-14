@@ -307,3 +307,11 @@ secrets fails there rather than on someone's machine — plus the full suite on 
 PGlite and a PostgreSQL service container, a run of the dev seed to prove it
 still works against a freshly migrated database, and the browser critical path
 against a PostgreSQL it provisions itself.
+
+## License
+
+Forte's source code is licensed under the [MIT License](LICENSE).
+
+Third-party exercise illustrations, videos, and exercise data referenced or
+bundled in this repository are explicitly excluded from the MIT License and
+remain subject to the rights and licenses of their respective owners.
