@@ -9,6 +9,8 @@
     "start": "next start",
     "lint": "eslint",
     "verify:service-worker": "bun run scripts/verify-service-worker.ts",
+    "verify:recovery": "bun run scripts/verify-offline-recovery.mjs",
+    "verify:mobile-bundle": "node scripts/verify-mobile-bundle.mjs",
     "verify:browser": "bun run scripts/verify-browser.ts",
     "db:migrate": "bun run scripts/migrate.ts",
     "db:seed:dev": "bun run scripts/seed-dev.ts",

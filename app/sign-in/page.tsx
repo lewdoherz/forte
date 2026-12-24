@@ -14,8 +14,8 @@ export default async function SignInPage({
   const query = await searchParams;
 
   return (
-    <>
-      <div className="fixed right-4 top-4">
+    <div className="training auth-shell">
+      <div className="absolute right-4 top-4">
         {/* Someone who cannot read the current language must be able to switch
             before signing in. */}
         <LanguageSwitcher compact />
@@ -23,6 +23,6 @@ export default async function SignInPage({
       <main className="flex min-h-screen items-center justify-center px-4">
         <SignInForm providers={enabledSocialProviders} socialError={query.social === "error"} />
       </main>
-    </>
+    </div>
   );
 }

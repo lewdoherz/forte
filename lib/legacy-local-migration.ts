@@ -247,8 +247,7 @@ export async function migrateLegacyQuickWorkouts(): Promise<number> {
   for (const item of historyItems) {
     const converted = convertLegacyWorkout(item, catalogExercises, true);
     if (converted) {
-      await guestStore.writeWorkout(converted);
-      await guestStore.markPending(converted.id);
+      await guestStore.queueWorkout(converted);
       migrated += 1;
     }
   }
@@ -256,8 +255,7 @@ export async function migrateLegacyQuickWorkouts(): Promise<number> {
   if (draftItem) {
     const convertedDraft = convertLegacyWorkout(draftItem, catalogExercises, false);
     if (convertedDraft) {
-      await guestStore.writeWorkout(convertedDraft);
-      await guestStore.markPending(convertedDraft.id);
+      await guestStore.queueWorkout(convertedDraft);
       migrated += 1;
     }
   }
@@ -413,8 +411,7 @@ export async function claimLocalGuestDataIntoAccount(userId: string): Promise<{
         };
       }),
     };
-    await accountStore.markPending(ownedWorkout.id);
-    await accountStore.writeWorkout(ownedWorkout);
+    await accountStore.queueWorkout(ownedWorkout);
   }
 
   // Clear guest store only after every record is safely committed in the account store.

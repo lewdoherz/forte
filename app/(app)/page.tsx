@@ -1,3 +1,4 @@
+import { WorkoutElapsed } from "@/components/app-frame";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { requireSessionUserId } from "@/lib/auth-session";
@@ -152,7 +153,7 @@ export default async function DashboardPage() {
   const activeWorkout = activeCards[0];
 
   return (
-    <main className="training mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 [&_a]:focus-visible:outline-2 [&_a]:focus-visible:outline-offset-4 [&_a]:focus-visible:outline-[#d6f077] [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-offset-4 [&_button]:focus-visible:outline-[#d6f077]">
+    <main className="training mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10 [&_a]:focus-visible:outline-2 [&_a]:focus-visible:outline-offset-4 [&_a]:focus-visible:outline-[var(--accent-text)] [&_button]:focus-visible:outline-2 [&_button]:focus-visible:outline-offset-4 [&_button]:focus-visible:outline-[var(--accent-text)]">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-3xl font-semibold tracking-tight">{t("dashboard.title")}</h1>
@@ -175,7 +176,7 @@ export default async function DashboardPage() {
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
         <section
           aria-labelledby="next-workout-heading"
-          className="training-hero flex min-w-0 flex-col justify-between rounded-2xl p-5 sm:p-6 [&_a]:focus-visible:ring-2 [&_a]:focus-visible:ring-white [&_a]:focus-visible:ring-offset-4 [&_button]:focus-visible:ring-2 [&_button]:focus-visible:ring-white [&_button]:focus-visible:ring-offset-4"
+          className="training-hero flex min-w-0 flex-col justify-between rounded-2xl p-5 sm:p-6 [&_a]:focus-visible:ring-2 [&_a]:focus-visible:ring-[var(--accent-text)] [&_a]:focus-visible:ring-offset-4 [&_button]:focus-visible:ring-2 [&_button]:focus-visible:ring-[var(--accent-text)] [&_button]:focus-visible:ring-offset-4"
         >
           <div>
             <p className="training-hero-muted text-xs font-semibold uppercase tracking-widest">
@@ -194,6 +195,8 @@ export default async function DashboardPage() {
                 })}
                 {" · "}
                 {t("common.plural.exercises", { count: activeWorkout.exerciseCount })}
+                {" · "}
+                <WorkoutElapsed startedAt={activeWorkout.started_at.toISOString()} />
               </p>
             ) : null}
           </div>
@@ -217,7 +220,7 @@ export default async function DashboardPage() {
             )}
             <Link
               href="/routines"
-              className="training-hero-muted inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium underline underline-offset-4 hover:text-white"
+              className="training-hero-muted inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-medium underline underline-offset-4"
             >
               {t("dashboard.hero.chooseRoutine")}
             </Link>
@@ -241,12 +244,14 @@ export default async function DashboardPage() {
                   today: day.today ? t("dashboard.activity.todaySuffix") : "",
                   count: day.count,
                 })}
-                className={`flex min-w-0 flex-col items-center rounded-lg py-2 ${day.today ? "bg-zinc-100 ring-1 ring-inset ring-zinc-200" : ""}`}
+                aria-current={day.today ? "date" : undefined}
+                data-trained={day.count > 0}
+                className="forte-day flex min-w-0 flex-col items-center rounded-lg py-2"
               >
                 <span aria-hidden="true" className="text-[10px] font-medium text-zinc-500 sm:text-xs">{day.weekday}</span>
                 <span
                   aria-hidden="true"
-                  className={`mt-2 flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums ${day.count > 0 ? "bg-emerald-100 text-emerald-900" : "bg-zinc-100 text-zinc-400"}`}
+                  className="forte-day-count mt-2 flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
                 >
                   {day.count > 0 ? formatNumber(locale, day.count) : "–"}
                 </span>
@@ -259,7 +264,7 @@ export default async function DashboardPage() {
           <p className="mt-3 break-words text-xs text-zinc-500">
             {t("dashboard.activity.footnote", { timeZone: timeZone.replaceAll("_", " ") })}
           </p>
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-zinc-100 pt-4">
+          <dl className="forte-week mt-4 grid grid-cols-2 gap-x-4 gap-y-4 border-t border-zinc-100 pt-4">
             <div className="min-w-0">
               <dt className="text-xs text-zinc-500">{t("dashboard.metric.workouts")}</dt>
               <dd className="mt-1 text-2xl font-semibold tabular-nums">{formatNumber(locale, weekTotals.workouts)}</dd>

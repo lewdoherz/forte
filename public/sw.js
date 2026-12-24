@@ -76,7 +76,7 @@ const OFFLINE_HTML = `<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>forte — offline</title>
   </head>
-  <body style="margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#0d1512;color:#eef5ef;font-family:system-ui,-apple-system,'Segoe UI',sans-serif">
+  <body style="margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;background:#101423;color:#f1f5fc;font-family:system-ui,-apple-system,'Segoe UI',sans-serif">
     <main style="max-width:28rem;padding:1.5rem">
       <section id="offline-en" lang="en">
         <h1 style="font-size:1.25rem;margin:0 0 0.75rem">You are offline</h1>
@@ -225,7 +225,7 @@ async function warmOfflineShellAssets(thumbnails) {
       const shellCopy = shellRes.clone();
       const html = await shellRes.text();
       const assets = new Set();
-      const regex = /\/_next\/static\/[^"'\s<>()\\,;]+/g;
+      const regex = /\/_next\/static\/[^"'\s<>\\,;]+/g;
       let match;
       while ((match = regex.exec(html)) !== null) {
         const clean = match[0].replace(/[.,;]+$/, "");
@@ -249,6 +249,18 @@ async function warmOfflineShellAssets(thumbnails) {
           }
         }),
       );
+      // Next may preload fonts in HTTP headers only. Discover the hashed
+      // local files from cached CSS too, including on subsequent warm-ups.
+      const fonts = new Set();
+      for (const url of assets) {
+        if (!/\.css(?:\?|$)/.test(url)) continue;
+        const css = await cache.match(url);
+        if (!css) continue;
+        const paths = (await css.text()).match(/\/_next\/static\/media\/[\w.-]+\.woff2\b/g);
+        for (const path of paths ?? []) fonts.add(path);
+      }
+      // A missing font must not prevent the rest of the shell working offline.
+      await cacheUrlsInBatches(cache, [...fonts], 4);
       if (allAssetsCached) {
         await cache.put(shellUrl, shellCopy);
       }

@@ -6,99 +6,96 @@
   --app-safe-bottom: env(safe-area-inset-bottom, 0px);
   --app-safe-left: env(safe-area-inset-left, 0px);
 
-  /* Forte shared palette — Dark (default forest theme) */
-  --bg-canvas: #0d1512;
-  --bg-surface: #17221c;
-  --bg-surface-elevated: #203b2d;
-  --bg-surface-hover: #25382c;
-  --bg-input: #0d1512;
-  --bg-completed: #203c31;
-  --border-subtle: #34463a;
-  --border-strong: #50705b;
-  --border-completed: #42634e;
-  --text-primary: #eef5ef;
-  --text-muted: #b0c0b4;
-  --accent: #d6f077;
-  --accent-hover: #e1f69b;
-  --accent-fg: #142017;
-  --accent-text: #d6f077;
-  --accent-soft-bg: rgba(214, 240, 119, 0.12);
-  --check-done-bg: #8ac69c;
-  --check-done-fg: #102318;
-  --check-idle-bg: #26372c;
-  --check-idle-fg: #d6f077;
-  --rest-finished-bg: #203e30;
-  --rest-finished-border: #7db89c;
-  --danger-bg: #38251f;
-  --danger-border: #8c5a4f;
-  --danger-text: #ffc0b5;
-  --danger-solid: #913e32;
-  --warning-bg: #362c18;
-  --warning-border: #8a6c2d;
-  --warning-text: #f6d58e;
-  --badge-bg: #26351d;
-  --badge-border: #63783c;
-  --badge-text: #d6f077;
-  --hero-bg: #17221c;
-  --hero-border: #50705b;
-  --hero-fg: #eef5ef;
-  --hero-muted: #b0c0b4;
-  --nav-backdrop: rgba(13, 21, 18, 0.95);
-  --training-border: #34463a;
+  /* Shared DoDiet colors. Keep the semantic tokens used by the logger. */
+  --bg-canvas: #101423;
+  --bg-surface: #20283b;
+  --bg-surface-elevated: #2a3548;
+  --bg-surface-hover: #303e54;
+  --bg-input: #20283b;
+  --bg-completed: #263f43;
+  --border-subtle: #333e50;
+  --border-strong: #53637c;
+  --border-completed: #387665;
+  --text-primary: #f1f5fc;
+  --text-muted: #b2bdd0;
+  --accent: #6ae0ba;
+  --accent-hover: #89eace;
+  --accent-fg: #0e2a28;
+  --accent-text: #6ae0ba;
+  --accent-soft-bg: #263f43;
+  --check-done-bg: var(--accent);
+  --check-done-fg: var(--accent-fg);
+  --check-idle-bg: var(--bg-surface-elevated);
+  --check-idle-fg: var(--text-muted);
+  --rest-finished-bg: var(--bg-completed);
+  --rest-finished-border: var(--border-completed);
+  --danger-bg: #442931;
+  --danger-border: #985459;
+  --danger-text: #ffbabb;
+  --danger-solid: #a53542;
+  --warning-bg: #403422;
+  --warning-border: #866537;
+  --warning-text: #ffd891;
+  --badge-bg: var(--accent-soft-bg);
+  --badge-border: var(--border-completed);
+  --badge-text: var(--accent-text);
+  --hero-bg: var(--bg-surface);
+  --hero-border: var(--border-subtle);
+  --hero-fg: var(--text-primary);
+  --hero-muted: var(--text-muted);
+  --nav-backdrop: #20283b;
+  --training-border: var(--border-subtle);
+  --card-shadow: 0 3px 12px #060e1a15;
+  --chart-blue: #80bef6;
+  --chart-violet: #bba5ff;
+  --chart-amber: #ffc97a;
 }
 
 :root[data-theme="light"] {
-  --bg-canvas: #f4f7f4;
+  --bg-canvas: #f5f8f6;
   --bg-surface: #ffffff;
-  --bg-surface-elevated: #e5efe8;
-  --bg-surface-hover: #ebf3ed;
-  --bg-input: #f8faf8;
-  --bg-completed: #e1f2e7;
-  --border-subtle: #cad8ce;
-  --border-strong: #7fa08b;
-  --border-completed: #5a9670;
-  --text-primary: #112018;
-  --text-muted: #455c4f;
-  --accent: #cde866;
-  --accent-hover: #bfe048;
-  --accent-fg: #132117;
-  --accent-text: #1c5c37;
-  --accent-soft-bg: #e2f0e6;
-  --check-done-bg: #1f6b41;
-  --check-done-fg: #ffffff;
-  --check-idle-bg: #e8f1eb;
-  --check-idle-fg: #1c5c37;
-  --rest-finished-bg: #dcf2e4;
-  --rest-finished-border: #3e8a5e;
-  --danger-bg: #fef2f2;
-  --danger-border: #fca5a5;
-  --danger-text: #b91c1c;
-  --danger-solid: #b91c1c;
-  --warning-bg: #fef9e7;
-  --warning-border: #d9a441;
-  --warning-text: #854d0e;
-  --badge-bg: #e7f3dc;
-  --badge-border: #7ea04a;
-  --badge-text: #2a4c14;
-  --hero-bg: #173023;
-  --hero-border: #2c523e;
-  --hero-fg: #f3f9f4;
-  --hero-muted: #c2d6c8;
-  --nav-backdrop: rgba(244, 247, 244, 0.96);
-  --training-border: #cad8ce;
+  --bg-surface-elevated: #f4f7f5;
+  --bg-surface-hover: #eef5f1;
+  --bg-input: #ffffff;
+  --bg-completed: #e9f6ef;
+  --border-subtle: #e0e8e3;
+  --border-strong: #a3bcb1;
+  --border-completed: #bcdcca;
+  --text-primary: #1a302a;
+  /* Slightly darker for small labels on pale backgrounds. */
+  --text-muted: #586962;
+  --accent: #13795c;
+  --accent-hover: #0c6047;
+  --accent-fg: #ffffff;
+  --accent-text: #0c6047;
+  --accent-soft-bg: #e9f6ef;
+  --danger-bg: #fff0ef;
+  --danger-border: #f0c0be;
+  --danger-text: #ae333b;
+  --danger-solid: #ab303d;
+  --warning-bg: #fff5db;
+  --warning-border: #f3dbab;
+  --warning-text: #835109;
+  --nav-backdrop: #ffffff;
+  --card-shadow: 0 2px 4px #183c2804, 0 4px 14px #173e2903;
+  --chart-blue: #246eaf;
+  --chart-violet: #6b51b6;
+  --chart-amber: #945400;
 }
 
 body {
+  font-family: var(--font-dm-sans), "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
   padding-top: var(--app-safe-top);
   padding-right: var(--app-safe-right);
   padding-left: var(--app-safe-left);
 }
 
-/* Forte training surfaces: shared dark/light forest palette. */
+/* Respect the existing system, light and dark preferences. */
 .training {
   color-scheme: dark;
   color: var(--text-primary);
-  font-family: "Segoe UI", system-ui, sans-serif;
   --training-border: var(--border-subtle);
 }
 
@@ -232,7 +229,7 @@ body:has(.training) {
   border-color: var(--border-strong);
 }
 
-/* Dashboard hero card keeps high-contrast forest look in both themes */
+/* Dashboard and controls share the same surfaces online and offline. */
 .training-hero {
   background-color: var(--hero-bg);
   border: 1px solid var(--hero-border);
@@ -240,6 +237,150 @@ body:has(.training) {
 }
 .training-hero .training-hero-muted {
   color: var(--hero-muted);
+}
+
+/* Compact cards, with the larger radius reserved for grouped content. */
+.training :is(.training-hero, .training-panel.rounded-2xl, .bg-white.rounded-2xl),
+.auth-shell section.max-w-sm {
+  border-radius: 19px;
+  box-shadow: var(--card-shadow);
+}
+.training :is(button, a).training-action,
+.training :is(button, a).bg-zinc-900 {
+  border-radius: 11px;
+  font-weight: 660;
+  box-shadow: 0 2px 4px #12483110;
+}
+.training :is(button, a).training-action.rounded-full {
+  border-radius: 999px;
+}
+.training :is(button, a).training-panel {
+  border-radius: 11px;
+  font-weight: 600;
+}
+.training :is(button, a).training-panel:hover {
+  background: var(--bg-surface-hover);
+}
+.training :is(h1, h2, h3) {
+  letter-spacing: -0.025em;
+  text-wrap: pretty;
+}
+.training h1.text-3xl {
+  letter-spacing: -0.04em;
+  font-weight: 730;
+  font-size: clamp(1.75rem, 4vw, 2.125rem);
+  line-height: 1.2;
+}
+.training :is(h2, h3).font-semibold {
+  font-weight: 690;
+}
+.training :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"]) {
+  border-radius: 10px;
+}
+.training :is(input, textarea)::placeholder {
+  color: var(--text-muted);
+}
+.training .training-hero .training-hero-muted.uppercase {
+  color: var(--accent-text);
+  letter-spacing: 0.08em;
+}
+.training .training-hero :is(a, button).training-hero-muted {
+  color: var(--accent-text);
+  background: var(--accent-soft-bg);
+  border-radius: 11px;
+  text-decoration: none;
+  font-weight: 660;
+  padding-inline: 1rem;
+}
+.training-hero > :last-child {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.5rem;
+}
+.training .training-hero > :last-child :is(button, a) {
+  width: 100%;
+  justify-content: center;
+  min-height: 3rem;
+  text-align: center;
+  line-height: 1.25;
+  padding: 0.65rem 0.5rem;
+}
+.training-hero .training-action > span[aria-hidden="true"] {
+  margin-left: 0.4rem;
+}
+.forte-week > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+@media (max-width: 359px) {
+  .forte-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .forte-wordmark { gap: 6px; }
+}
+.forte-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  font-size: 1.45rem;
+  color: var(--text-primary);
+}
+.forte-mark {
+  display: grid;
+  place-items: center;
+  background: #13795c;
+  width: 32px;
+  height: 32px;
+  color: white;
+  border-radius: 11px;
+  flex-shrink: 0;
+}
+.forte-tabs :is(a, button) {
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.forte-tabs [aria-current="page"] {
+  color: var(--accent-text);
+}
+.forte-tabs [aria-current="page"] svg {
+  stroke-width: 2.25;
+}
+.forte-week dd {
+  overflow-wrap: anywhere;
+  font-weight: 720;
+}
+.forte-week > div:nth-child(1) dd { color: var(--chart-blue); }
+.forte-week > div:nth-child(2) dd { color: var(--accent-text); }
+.forte-week > div:nth-child(3) dd { color: var(--chart-violet); }
+.forte-week > div:nth-child(4) dd { color: var(--chart-amber); }
+.training .forte-day[aria-current="date"] {
+  background: var(--accent-soft-bg);
+  box-shadow: inset 0 0 0 1px var(--badge-border);
+}
+.training .forte-day .forte-day-count {
+  background: var(--bg-surface-elevated);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+.training .forte-day[data-trained="true"] .forte-day-count {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: var(--accent);
+}
+.training .forte-day[aria-current="date"] > :last-child {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.auth-shell .auth-title {
+  margin-bottom: 1.25rem;
+}
+.auth-shell main {
+  padding-block: 5rem 2.5rem;
+}
+.auth-shell section.max-w-sm {
+  border: 1px solid var(--border-subtle);
 }
 
 /* Any active logger, including an older draft, owns its entire screen. */

@@ -1,5 +1,6 @@
 "use client";
 
+import { ForteWordmark } from "@/components/forte-mark";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { RoutineFolder, RoutineTree } from "@/schema/types";
 import type { LoggedWorkout } from "@/lib/workout-sync";
@@ -706,7 +707,7 @@ export function OfflineAppShell() {
               onClick={() => setScreen({ kind: "tab", tab: "home" })}
               className="inline-flex min-h-10 items-center text-lg font-semibold tracking-tight"
             >
-              {t("common.appName")}
+              <ForteWordmark name={t("common.appName")} />
             </button>
             <span
               className={`truncate rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -749,7 +750,7 @@ export function OfflineAppShell() {
               type="button"
               onClick={() => setScreen({ kind: "settings" })}
               aria-label={t("nav.settings")}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-soft-bg)] text-[var(--accent-text)] hover:bg-[var(--bg-surface-hover)]"
             >
               <NavigationIcon name="settings" className="h-5 w-5" />
             </button>
@@ -859,6 +860,7 @@ export function OfflineAppShell() {
               <OfflineWorkoutDetail
                 workout={workout}
                 pending={isGuest || pendingWorkoutSet.has(workout.id)}
+                isGuest={isGuest}
                 earnedRecords={dashboard.earnedByWorkoutId.get(workout.id) ?? []}
                 timeZone={timeZone}
                 onBack={() =>
@@ -1298,14 +1300,14 @@ export function OfflineAppShell() {
                     {t(activeWorkout ? "dashboard.hero.bodyActive" : "dashboard.hero.bodyIdle")}
                   </p>
                 </div>
-                <div className="mt-5 flex flex-wrap items-center gap-3">
+                <div className="mt-5 flex flex-wrap items-center gap-2">
                   {activeWorkout ? (
                     <button
                       type="button"
                       onClick={() => setScreen({ kind: "logger", workout: activeWorkout })}
                       className="training-action inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-bold"
                     >
-                      {t("dashboard.hero.resume")} →
+                      {t("dashboard.hero.resume")} <span aria-hidden="true">→</span>
                     </button>
                   ) : (
                     <button
@@ -1313,7 +1315,7 @@ export function OfflineAppShell() {
                       onClick={() => void handleStartEmpty()}
                       className="training-action inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-bold"
                     >
-                      {t("dashboard.hero.startEmpty")} →
+                      {t("dashboard.hero.startEmpty")} <span aria-hidden="true">→</span>
                     </button>
                   )}
                   <button
@@ -1334,23 +1336,19 @@ export function OfflineAppShell() {
                     {dashboard.activityDays[0]?.label} – {dashboard.activityDays[6]?.label}
                   </span>
                 </div>
-                <ol className="mt-3 grid grid-cols-7 gap-1">
+                <ol aria-label={t("dashboard.activity.listLabel")} className="mt-3 grid grid-cols-7 gap-1">
                   {dashboard.activityDays.map((day) => (
                     <li
                       key={day.date.toISOString()}
-                      className={`flex flex-col items-center rounded-lg py-1.5 ${
-                        day.today ? "bg-[var(--bg-surface-elevated)]" : ""
-                      }`}
+                      aria-current={day.today ? "date" : undefined}
+                      data-trained={day.count > 0}
+                      className="forte-day flex min-w-0 flex-col items-center rounded-lg py-1.5"
                     >
                       <span className="text-[10px] font-medium text-[var(--text-muted)]">
                         {day.weekday}
                       </span>
                       <span
-                        className={`mt-1.5 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
-                          day.count > 0
-                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                            : "bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                        }`}
+                        className="forte-day-count mt-1.5 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
                       >
                         {day.count > 0 ? formatNumber(locale, day.count) : "–"}
                       </span>
@@ -1360,7 +1358,7 @@ export function OfflineAppShell() {
                     </li>
                   ))}
                 </ol>
-                <dl className="mt-4 grid grid-cols-4 gap-2 border-t border-[var(--border-subtle)] pt-3 text-center">
+                <dl className="forte-week mt-4 grid grid-cols-4 gap-2 border-t border-[var(--border-subtle)] pt-3 text-center">
                   <div>
                     <dt className="text-[11px] text-[var(--text-muted)]">
                       {t("dashboard.metric.workouts")}
@@ -1381,7 +1379,7 @@ export function OfflineAppShell() {
                     <dt className="text-[11px] text-[var(--text-muted)]">
                       {t("dashboard.metric.volume")}
                     </dt>
-                    <dd className="mt-0.5 text-sm font-semibold tabular-nums">
+                    <dd className="mt-0.5 text-base font-semibold tabular-nums">
                       {formatNumber(locale, Math.round(dashboard.weekTotals.volumeKg))}{" "}
                       {t("common.unit.kg")}
                     </dd>
@@ -1833,7 +1831,7 @@ export function OfflineAppShell() {
       {/* Persistent 3-tab Bottom Navigation matching Forte's online BottomNav */}
       <nav
         aria-label={t("nav.primary")}
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--nav-backdrop)] pb-[var(--app-safe-bottom)] pl-[var(--app-safe-left)] pr-[var(--app-safe-right)] backdrop-blur"
+        className="forte-tabs fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--nav-backdrop)] pb-[var(--app-safe-bottom)] pl-[var(--app-safe-left)] pr-[var(--app-safe-right)] backdrop-blur"
       >
         <ul className="mx-auto grid max-w-md grid-cols-3">
           {(
@@ -1869,6 +1867,7 @@ export function OfflineAppShell() {
 function OfflineWorkoutDetail({
   workout,
   pending,
+  isGuest,
   earnedRecords,
   timeZone,
   onBack,
@@ -1876,6 +1875,7 @@ function OfflineWorkoutDetail({
 }: {
   workout: LoggedWorkout;
   pending: boolean;
+  isGuest: boolean;
   earnedRecords: LocalEarnedRecord[];
   timeZone: string;
   onBack: () => void;
@@ -1926,7 +1926,7 @@ function OfflineWorkoutDetail({
         </p>
         {pending ? (
           <p className="mt-2 text-xs text-[var(--warning-text)]">
-            {t("offline.shell.savedLocalFinish")}
+            {t(isGuest ? "offline.shell.guestFinish" : "offline.shell.savedLocalFinish")}
           </p>
         ) : null}
       </header>

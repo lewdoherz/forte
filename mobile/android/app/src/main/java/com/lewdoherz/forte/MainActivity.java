@@ -59,6 +59,7 @@ public final class MainActivity extends ComponentActivity {
     private int passwordAttempts;
     private boolean openingHome;
     private volatile boolean offlineByChoice;
+    private static final boolean PREVIEW = "preview".equals(BuildConfig.BUILD_TYPE);
     private static final boolean FAMILY = NativeAuth.FAMILY_ORIGIN.equals(BuildConfig.FORTE_ORIGIN);
     private LinearLayout error;
     private String lastPage = BuildConfig.FORTE_ORIGIN;
@@ -242,16 +243,17 @@ public final class MainActivity extends ComponentActivity {
             }
         });
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.rgb(13, 21, 18));
+        root.setBackgroundColor(Color.rgb(16, 20, 35));
         setContentView(root);
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content, new FrameLayout.LayoutParams(-1, -1));
         offlineActions = new LinearLayout(this);
         offlineActions.setGravity(android.view.Gravity.CENTER);
+        offlineActions.setBackgroundColor(Color.rgb(32, 40, 59));
         offlineActions.setVisibility(View.GONE);
         content.addView(offlineActions);
-        connect = new Button(this);
+        connect = offlineButton();
         connect.setText(R.string.connect);
         connect.setOnClickListener(v -> {
             if (isOfflineNow()) {
@@ -265,13 +267,13 @@ public final class MainActivity extends ComponentActivity {
             web.loadUrl(BuildConfig.FORTE_ORIGIN);
         });
         offlineActions.addView(connect);
-        previous = new Button(this);
+        previous = offlineButton();
         previous.setText(R.string.previous_workouts);
         previous.setOnClickListener(v -> showPreviousWorkouts());
         previous.setVisibility(View.GONE);
         offlineActions.addView(previous);
         if (FAMILY) {
-            offlineByChoice = state != null && state.getBoolean("offlineByChoice");
+            offlineByChoice = state == null ? PREVIEW : state.getBoolean("offlineByChoice");
             try {
                 android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
                 android.content.SharedPreferences prefs = getSharedPreferences("deployment", MODE_PRIVATE);
@@ -326,6 +328,13 @@ public final class MainActivity extends ComponentActivity {
             }
         }
         handleCallback(getIntent());
+    }
+
+    private Button offlineButton() {
+        Button button = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        button.setTextColor(Color.rgb(106, 224, 186));
+        button.setAllCaps(false);
+        return button;
     }
 
     private void showError() {
@@ -494,6 +503,10 @@ public final class MainActivity extends ComponentActivity {
             return true;
         }
         if (!"/auth/native/start".equals(url.getPath())) return false;
+        if (PREVIEW) {
+            Toast.makeText(this, R.string.preview_email_only, Toast.LENGTH_LONG).show();
+            return true;
+        }
         if (auth.busy()) return true;
         String provider = url.getQueryParameter("provider");
         if (url.getQueryParameterNames().size() != 1 || url.getQueryParameters("provider").size() != 1
@@ -512,7 +525,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void handleCallback(Intent intent) {
         Uri callback = intent == null ? null : intent.getData();
-        if (callback == null) return;
+        if (PREVIEW || callback == null) return;
         if (auth.callback(callback)) {
             browserAway = false;
             browserLaunched = false;

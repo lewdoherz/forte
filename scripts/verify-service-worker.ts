@@ -90,9 +90,12 @@ async function networkFetch(input: Request | string): Promise<Response> {
   const pathname = new URL(url).pathname;
   if (pathname === "/offline-app") {
     return response(
-      `<html><script src="/_next/static/chunks/offline-shell.js"></script><div>offline-shell</div></html>`,
+      `<html><link rel="stylesheet" href="/_next/static/css/app.css"><script src="/_next/static/chunks/app/(app)/offline-shell.js"></script><div>offline-shell</div></html>`,
       url,
     );
+  }
+  if (pathname === "/_next/static/css/app.css") {
+    return response("@font-face{src:url(/_next/static/media/dm-sans.woff2)}", url);
   }
   return response(`network:${pathname}`, url);
 }
@@ -232,10 +235,15 @@ check(
   "cold launch offline serves the zero-user-data /offline-app shell once warmed",
   (await coldStartRoot.response?.text())?.includes("offline-shell") === true,
 );
-const warmedShellChunk = await dispatchFetch(request(`${ORIGIN}/_next/static/chunks/offline-shell.js`));
+const warmedShellChunk = await dispatchFetch(request(`${ORIGIN}/_next/static/chunks/app/(app)/offline-shell.js`));
 check(
   "warming /offline-app also caches its static JS chunks",
-  (await warmedShellChunk.response?.text()) === "network:/_next/static/chunks/offline-shell.js",
+  (await warmedShellChunk.response?.text()) === "network:/_next/static/chunks/app/(app)/offline-shell.js",
+);
+const warmedFont = await dispatchFetch(request(`${ORIGIN}/_next/static/media/dm-sans.woff2`));
+check(
+  "the offline shell caches local fonts discovered only in the stylesheet",
+  (await warmedFont.response?.text()) === "network:/_next/static/media/dm-sans.woff2",
 );
 const warmedThumb = await dispatchFetch(request(`${ORIGIN}/exercise-media/thumbnails/inverted-row.jpg`));
 check(

@@ -46,6 +46,7 @@ private final class BundledAssetSchemeHandler: NSObject, WKURLSchemeHandler {
         if lower.hasSuffix(".svg") { return "image/svg+xml" }
         if lower.hasSuffix(".wav") { return "audio/wav" }
         if lower.hasSuffix(".css") { return "text/css; charset=utf-8" }
+        if lower.hasSuffix(".woff2") { return "font/woff2" }
         if lower.hasSuffix(".js") { return "application/javascript; charset=utf-8" }
         return "application/octet-stream"
     }
@@ -115,7 +116,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 13.0/255.0, green: 21.0/255.0, blue: 18.0/255.0, alpha: 1)
+        view.backgroundColor = UIColor(red: 16.0/255.0, green: 20.0/255.0, blue: 35.0/255.0, alpha: 1)
         guard let host = Bundle.main.object(forInfoDictionaryKey: "ForteHost") as? String,
               let url = URL(string: "https://" + host), url.host == host,
               url.user == nil, url.password == nil, url.port == nil, url.path.isEmpty else {
@@ -150,7 +151,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         offlineActions.addArrangedSubview(connect)
         offlineActions.addArrangedSubview(previous)
         offlineActions.distribution = .fillEqually
-        offlineActions.tintColor = UIColor(red: 0.84, green: 0.94, blue: 0.47, alpha: 1)
+        offlineActions.tintColor = UIColor(red: 106.0/255.0, green: 224.0/255.0, blue: 186.0/255.0, alpha: 1)
         offlineActions.isHidden = true
         let column = UIStackView(arrangedSubviews: [offlineActions, web])
         column.axis = .vertical

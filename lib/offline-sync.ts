@@ -30,6 +30,7 @@ export interface OfflineSyncSnapshot {
   lastSyncedAt: string | null;
   error: string | null;
   flushedCount?: number;
+  workoutFailures?: Array<{ id: string; code?: "permanent" | "transient"; error?: string }>;
 }
 
 export const OFFLINE_SYNC_EVENT = "forte:offline-sync-status";
@@ -37,6 +38,7 @@ export const SIGN_OUT_START_EVENT = "forte:sign-out-start";
 
 let inflightSync: Promise<OfflineSyncSnapshot> | null = null;
 let signOutInProgress = false;
+const activeBatches = new Map<string, Promise<OfflineSyncSnapshot>>();
 
 /**
  * Halts background sync timers and waits for any in-flight sync cycle to settle
@@ -47,10 +49,7 @@ export async function beginOfflineSignOut(): Promise<void> {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(SIGN_OUT_START_EVENT));
   }
-  const pending = inflightSync;
-  if (pending) {
-    await pending.catch(() => {});
-  }
+  await Promise.allSettled([inflightSync, ...activeBatches.values()]);
 }
 
 export function endOfflineSignOut(): void {
@@ -232,13 +231,34 @@ export async function readOfflineSyncSnapshot(store: OfflineStore): Promise<Offl
  * session expiry so work is never lost and retries remain idempotent.
  */
 export async function flushOfflineQueue(store: OfflineStore): Promise<OfflineSyncSnapshot> {
-  const startEpoch = getOfflineStoreEpoch();
+  const epoch = getOfflineStoreEpoch();
   const owner = await store.ownerId();
-  const base = await readOfflineSyncSnapshot(store);
-  if (!owner || owner === LOCAL_GUEST_OWNER) {
-    emitSyncSnapshot(base);
-    return base;
+  if (!owner || owner === LOCAL_GUEST_OWNER || signOutInProgress || epoch !== getOfflineStoreEpoch()) {
+    return readOfflineSyncSnapshot(store);
   }
+  // The shell and logger open separate handles to the same IndexedDB queue.
+  // Share one operation per owner and epoch, never a result across sign-ins.
+  const key = epoch + ":" + owner;
+  const current = activeBatches.get(key);
+  if (current) return current;
+  const send = () => sendOfflineBatch(store, owner, epoch);
+  async function withQueueLock(): Promise<OfflineSyncSnapshot> {
+    if (typeof navigator === "undefined" || !navigator.locks) return send();
+    return await navigator.locks.request("forte:queue-flush", send);
+  }
+  const batch = withQueueLock();
+  activeBatches.set(key, batch);
+  try {
+    return await batch;
+  } finally {
+    if (activeBatches.get(key) === batch) activeBatches.delete(key);
+  }
+}
+
+async function sendOfflineBatch(store: OfflineStore, owner: string, startEpoch: number): Promise<OfflineSyncSnapshot> {
+  const base = await readOfflineSyncSnapshot(store);
+  const stale = () => getOfflineStoreEpoch() !== startEpoch || signOutInProgress;
+  if (stale()) return base;
   if (base.pendingCount === 0) {
     const synced: OfflineSyncSnapshot = { ...base, status: "synced" };
     emitSyncSnapshot(synced);
@@ -260,18 +280,19 @@ export async function flushOfflineQueue(store: OfflineStore): Promise<OfflineSyn
   ]);
   const catalogSlugs = catalog ? new Set(catalog.exercises.map((e) => e.slug)) : undefined;
 
-  const workoutItems = [];
+  const submitted: LoggedWorkout[] = [];
   for (const id of pendingWorkoutIds) {
     const doc = await store.readWorkout(id);
-    if (doc) workoutItems.push(workoutToSyncPayload(doc, catalogSlugs));
+    if (doc) submitted.push(doc);
   }
 
+  if (stale()) return base;
   let response: Response;
   try {
     response = await fetch("/api/offline/sync", {
       method: "POST",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Forte-Owner": owner },
       body: JSON.stringify({
         folders: pendingFolders.map((entry) => ({
           id: entry.id,
@@ -284,10 +305,11 @@ export async function flushOfflineQueue(store: OfflineStore): Promise<OfflineSyn
           input: entry.input,
           templateSlugs: entry.templateSlugs,
         })),
-        workouts: workoutItems,
+        workouts: submitted.map(doc => workoutToSyncPayload(doc, catalogSlugs)),
       }),
     });
   } catch {
+    if (stale()) return base;
     const offlineSnap: OfflineSyncSnapshot = {
       ...(await readOfflineSyncSnapshot(store)),
       status: typeof navigator !== "undefined" && !navigator.onLine ? "offline" : "error",
@@ -297,6 +319,7 @@ export async function flushOfflineQueue(store: OfflineStore): Promise<OfflineSyn
     return offlineSnap;
   }
 
+  if (stale()) return base;
   if (response.status === 401) {
     const authSnap: OfflineSyncSnapshot = {
       ...(await readOfflineSyncSnapshot(store)),
@@ -317,55 +340,37 @@ export async function flushOfflineQueue(store: OfflineStore): Promise<OfflineSyn
     return errSnap;
   }
 
-  const data = (await response.json()) as {
-    ok?: boolean;
+  type Result = { id: string; ok: boolean; code?: "permanent" | "transient"; error?: string };
+  const data = await response.json().catch(() => null) as {
     syncedAt?: string;
-    folders?: Array<{ id: string; ok: boolean; error?: string }>;
-    routines?: Array<{ id: string; ok: boolean; error?: string }>;
-    workouts?: Array<{ id: string; ok: boolean; error?: string }>;
-  };
-
-  if (getOfflineStoreEpoch() !== startEpoch) {
-    return await readOfflineSyncSnapshot(store);
+    folders?: Result[];
+    routines?: Result[];
+    workouts?: Result[];
+  } | null;
+  if (stale()) return base;
+  function confirmed<T extends { id: string }>(items: T[], results?: Result[]) {
+    if (!Array.isArray(results)) return [];
+    const ids = new Set(results.filter(row => row?.ok === true).map(row => row.id));
+    return items.filter(item => ids.has(item.id));
   }
-
-  let hadFailure = false;
-  let flushedCount = 0;
-  for (const f of data.folders ?? []) {
-    if (f.ok) {
-      await store.clearFolderPending(f.id);
-      flushedCount += 1;
-    } else {
-      hadFailure = true;
-    }
-  }
-  for (const r of data.routines ?? []) {
-    if (r.ok) {
-      await store.clearRoutinePending(r.id);
-      flushedCount += 1;
-    } else {
-      hadFailure = true;
-    }
-  }
-  for (const w of data.workouts ?? []) {
-    if (w.ok) {
-      await store.clearPending(w.id);
-      flushedCount += 1;
-    } else {
-      hadFailure = true;
-    }
-  }
-
-  if (!hadFailure) {
-    await store.setLastSyncedAt(data.syncedAt ?? new Date().toISOString());
-  }
-
+  const workouts = confirmed(submitted, data?.workouts);
+  const routines = confirmed(pendingRoutines, data?.routines);
+  const folders = confirmed(pendingFolders, data?.folders);
+  const hadFailure = workouts.length !== pendingWorkoutIds.length ||
+    routines.length !== pendingRoutines.length || folders.length !== pendingFolders.length;
+  const flushedCount = await store.acknowledge({ workouts, routines, folders });
+  if (stale()) return base;
   const finalSnap = await readOfflineSyncSnapshot(store);
+  if (!hadFailure && finalSnap.pendingCount === 0) {
+    finalSnap.lastSyncedAt = data?.syncedAt ?? new Date().toISOString();
+    await store.setLastSyncedAt(finalSnap.lastSyncedAt);
+  }
   const result: OfflineSyncSnapshot = {
     ...finalSnap,
     status: finalSnap.pendingCount === 0 ? "synced" : hadFailure ? "error" : "idle",
     error: hadFailure ? "partial" : null,
     flushedCount,
+    workoutFailures: Array.isArray(data?.workouts) ? data.workouts.filter(row => row?.ok === false) : [],
   };
   emitSyncSnapshot(result);
   return result;
@@ -405,6 +410,7 @@ export async function refreshOfflineBootstrap(
   const stale = () => getOfflineStoreEpoch() !== startEpoch;
   const owner = await store.ownerId();
   if (!owner || owner === LOCAL_GUEST_OWNER) return "error";
+  const revision = await store.revision();
   if (typeof navigator !== "undefined" && !navigator.onLine) return "offline";
 
   let response: Response;
@@ -437,98 +443,25 @@ export async function refreshOfflineBootstrap(
   if (stale() || payload.profile.id !== owner) return "error";
   if ((await store.ownerId()) !== owner || stale()) return "error";
 
-  const [
-    pendingWorkoutIds,
-    pendingRoutines,
-    pendingFolders,
-    existingFolders,
-    existingRoutines,
-    existingWorkouts,
-  ] = await Promise.all([
-    store.pendingWorkoutIds(),
-    store.pendingRoutines(),
-    store.pendingFolders(),
-    store.listFolders(),
-    store.listRoutines(),
-    store.listWorkouts(),
-  ]);
-  if (stale()) return "error";
-  const pendingWorkoutSet = new Set(pendingWorkoutIds);
-  const pendingRoutineSet = new Set(pendingRoutines.map((r) => r.id));
-  const pendingFolderSet = new Set(pendingFolders.map((f) => f.id));
-
-  await store.writeCatalog({
-    profile: payload.profile,
-    muscles: payload.muscles,
-    equipment: payload.equipment,
-    exercises: payload.exercises,
-    previousPerformances: payload.previousPerformances,
-    cachedAt: payload.cachedAt,
+  const applied = await store.mergeBootstrap(revision, {
+    catalog: {
+      profile: payload.profile,
+      muscles: payload.muscles,
+      equipment: payload.equipment,
+      exercises: payload.exercises,
+      previousPerformances: payload.previousPerformances,
+      cachedAt: payload.cachedAt,
+    },
+    folders: (payload.folders ?? []).map(hydrateDatesOnFolder),
+    routines: payload.routines.map(hydrateDatesOnRoutine),
+    workouts: [
+      ...(payload.activeWorkout ? [hydrateDatesOnWorkout(payload.activeWorkout)] : []),
+      ...payload.recentWorkouts.map(hydrateDatesOnWorkout),
+    ],
   });
-
-  // Merge folders without clobbering pending local folder edits.
-  const remoteFolderIds = new Set<string>();
-  for (const rawFolder of payload.folders ?? []) {
-    if (stale()) return "error";
-    const folder = hydrateDatesOnFolder(rawFolder);
-    remoteFolderIds.add(folder.id);
-    if (!pendingFolderSet.has(folder.id)) {
-      await store.writeFolder(folder);
-    }
-  }
-  for (const local of existingFolders) {
-    if (stale()) return "error";
-    if (!remoteFolderIds.has(local.id) && !pendingFolderSet.has(local.id)) {
-      await store.deleteFolder(local.id);
-    }
-  }
-
-  // Merge routines: keep pending local routines intact; remove non-pending routines deleted on server.
-  const remoteRoutineIds = new Set<string>();
-  for (const rawRoutine of payload.routines) {
-    if (stale()) return "error";
-    const routine = hydrateDatesOnRoutine(rawRoutine);
-    remoteRoutineIds.add(routine.id);
-    if (!pendingRoutineSet.has(routine.id)) {
-      await store.writeRoutine(routine);
-    }
-  }
-  for (const local of existingRoutines) {
-    if (stale()) return "error";
-    if (!remoteRoutineIds.has(local.id) && !pendingRoutineSet.has(local.id)) {
-      await store.deleteRoutine(local.id);
-    }
-  }
-
-  // Merge active + recent completed workouts without clobbering pending local workouts.
-  const remoteWorkoutIds = new Set<string>();
-  if (payload.activeWorkout) {
-    if (stale()) return "error";
-    const active = hydrateDatesOnWorkout(payload.activeWorkout);
-    remoteWorkoutIds.add(active.id);
-    if (!pendingWorkoutSet.has(active.id)) {
-      await store.writeWorkout(active);
-    }
-  }
-  for (const rawWorkout of payload.recentWorkouts) {
-    if (stale()) return "error";
-    const workout = hydrateDatesOnWorkout(rawWorkout);
-    remoteWorkoutIds.add(workout.id);
-    if (!pendingWorkoutSet.has(workout.id)) {
-      await store.writeWorkout(workout);
-    }
-  }
-  for (const local of existingWorkouts) {
-    if (stale()) return "error";
-    if (
-      local.ended_at === null &&
-      !remoteWorkoutIds.has(local.id) &&
-      !pendingWorkoutSet.has(local.id)
-    ) {
-      await store.deleteWorkout(local.id);
-    }
-  }
   if (stale()) return "error";
+  // A more recent write won. Connectivity is healthy, keep the current local state.
+  if (!applied) return "ok";
 
   // Warm the offline shell + full catalog thumbnails for PWA offline use.
   const slugs = new Set<string>();
@@ -936,8 +869,7 @@ export async function startWorkoutFromRoutineOffline(
     }),
   };
 
-  await store.markPending(workout.id);
-  await store.writeWorkout(workout);
+  await store.queueWorkout(workout);
   return workout;
 }
 
@@ -961,7 +893,6 @@ export async function startEmptyWorkoutOffline(
     updated_at: now,
     exercises: [],
   };
-  await store.markPending(workout.id);
-  await store.writeWorkout(workout);
+  await store.queueWorkout(workout);
   return workout;
 }

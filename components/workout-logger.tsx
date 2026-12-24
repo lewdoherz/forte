@@ -10,7 +10,7 @@ import {
   openOfflineStore,
   type OfflineStore,
 } from "@/lib/offline-store";
-import { workoutToSyncPayload } from "@/lib/offline-sync";
+import { flushOfflineQueue } from "@/lib/offline-sync";
 import {
   cancelNativeRestAlert,
   DEFAULT_REST_PREFS,
@@ -151,6 +151,7 @@ export function WorkoutLogger({
   const storeRef = useRef<OfflineStore | null>(null);
   const storePromiseRef = useRef<Promise<OfflineStore> | null>(null);
   const persistQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const storageFailed = useRef(false);
   const debounceRef = useRef<number | null>(null);
   const syncingRef = useRef<Promise<boolean> | null>(null);
   const rerunRef = useRef(false);
@@ -223,30 +224,26 @@ export function WorkoutLogger({
             return false;
           }
           try {
-            const payload = workoutToSyncPayload(doc);
-            const res = await fetch("/api/offline/sync", {
-              method: "POST",
-              credentials: "same-origin",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ routines: [], workouts: [payload] }),
-            });
-            if (res.status === 401) {
+            // Submit only committed pending revisions, through the same queue
+            // as connection recovery. Do not post a second copy on focus.
+            await persistQueueRef.current;
+            const active = store ?? await storePromiseRef.current;
+            if (storageFailed.current || !active || (await active.ownerId()) !== userId) {
+              setSyncError(t("logger.sync.storageUnavailable"));
+              return false;
+            }
+            const snapshot = await flushOfflineQueue(active);
+            const failure = snapshot.workoutFailures?.find(item => item.id === doc.id);
+            if (snapshot.status === "auth_required") {
               result = { error: t("offline.badge.authRequired"), code: "unauthorized" };
-            } else if (!res.ok) {
-              result = { error: t("logger.sync.unreachable"), code: "transient" };
-            } else {
-              const json = (await res.json()) as {
-                workouts?: Array<{ id: string; ok: boolean; code?: SyncFailureCode; error?: string }>;
+            } else if (snapshot.pendingWorkoutIds.includes(doc.id)) {
+              if (revision !== revisionRef.current && snapshot.status === "idle") continue;
+              result = {
+                error: failure?.error ?? t("logger.sync.unreachable"),
+                code: failure?.code ?? "transient",
               };
-              const item = json.workouts?.[0];
-              if (item && !item.ok) {
-                result = {
-                  error: item.error ?? t("workouts.error.syncFailed"),
-                  code: item.code ?? "transient",
-                };
-              } else {
-                result = { ok: true };
-              }
+            } else {
+              result = { ok: true };
             }
           } catch {
             setSyncError(t("logger.sync.unreachable"));
@@ -311,8 +308,8 @@ export function WorkoutLogger({
 
         if (revision === revisionRef.current) {
           acknowledgedRevision.current = revision;
-          if (store) {
-            await store.clearPending(doc.id).catch(() => {});
+          if (store && !offlineShellMode) {
+            await store.acknowledge({ workouts: [doc], routines: [], folders: [] }).catch(() => {});
             await store.setLastSyncedAt(new Date().toISOString()).catch(() => {});
           }
           retryDelayRef.current = RETRY_BASE_MS;
@@ -347,13 +344,13 @@ export function WorkoutLogger({
     (doc: LoggedWorkout): Promise<void> => {
       const next = persistQueueRef.current.then(async () => {
         const store = storeRef.current ?? (storePromiseRef.current ? await storePromiseRef.current : null);
-        if (!store) return;
+        if (!store) throw new Error("Offline storage unavailable");
         const latest = workoutRef.current.id === doc.id ? workoutRef.current : doc;
-        await store.markPending(latest.id);
-        await store.writeWorkout(latest);
+        await store.queueWorkout(latest);
+        storageFailed.current = false;
         void refreshSyncState();
       });
-      persistQueueRef.current = next.catch(() => {});
+      persistQueueRef.current = next.catch(() => { storageFailed.current = true; });
       return next;
     },
     [refreshSyncState],
@@ -609,6 +606,11 @@ export function WorkoutLogger({
         debounceRef.current = null;
       }
       const synced = await runSync();
+      if (offlineShellMode && storageFailed.current) {
+        setSyncError(t("logger.sync.storageUnavailable"));
+        setConfirm(null);
+        return;
+      }
       if (offlineShellMode && onFinishedLocally) {
         setConfirm(null);
         onFinishedLocally(finishedDoc, synced);
@@ -621,7 +623,7 @@ export function WorkoutLogger({
       finishGuard.current = false;
       setFinishing(false);
     }
-  }, [commit, offlineShellMode, onFinishedLocally, router, runSync]);
+  }, [commit, offlineShellMode, onFinishedLocally, router, runSync, t]);
 
   const requestFinish = useCallback(() => setConfirm({ kind: "finish" }), []);
 

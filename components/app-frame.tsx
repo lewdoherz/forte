@@ -1,5 +1,6 @@
 "use client";
 
+import { ForteWordmark } from "@/components/forte-mark";
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -10,20 +11,20 @@ import { useI18n } from "@/lib/i18n/context";
 
 export type NavigationWorkout = { id: string; title: string; startedAt: string };
 
-export function WorkoutResumeLink({ workout }: { workout: NavigationWorkout }) {
+export function WorkoutElapsed({ startedAt }: { startedAt: string }) {
   const { t } = useI18n();
   const [seconds, setSeconds] = useState<number | null>(null);
 
   useEffect(() => {
-    const startedAt = new Date(workout.startedAt).getTime();
-    const update = () => setSeconds(Math.max(0, Math.floor((Date.now() - startedAt) / 1000)));
+    const start = new Date(startedAt).getTime();
+    const update = () => setSeconds(Math.max(0, Math.floor((Date.now() - start) / 1000)));
     const initial = window.setTimeout(update, 0);
     const timer = window.setInterval(update, 1000);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(timer);
     };
-  }, [workout.startedAt]);
+  }, [startedAt]);
 
   const elapsed =
     seconds === null
@@ -32,6 +33,11 @@ export function WorkoutResumeLink({ workout }: { workout: NavigationWorkout }) {
           .map((part) => String(part).padStart(2, "0"))
           .join(":");
 
+  return <>{t("common.workoutHub.elapsed", { time: elapsed })}</>;
+}
+
+export function WorkoutResumeLink({ workout }: { workout: NavigationWorkout }) {
+  const { t } = useI18n();
   return (
     <Link
       href={`/workouts/${workout.id}`}
@@ -45,7 +51,7 @@ export function WorkoutResumeLink({ workout }: { workout: NavigationWorkout }) {
         <span className="block truncate text-sm font-medium">{workout.title}</span>
       </span>
       <span className="shrink-0 text-xs tabular-nums text-[var(--text-muted)]">
-        {t("common.workoutHub.elapsed", { time: elapsed })}
+        <WorkoutElapsed startedAt={workout.startedAt} />
       </span>
       <span aria-hidden="true" className="hidden shrink-0 sm:inline">
         →
@@ -81,18 +87,18 @@ export function AppFrame({
   return (
     <div className="training training-canvas app-frame min-h-dvh min-w-0">
       <Sidebar displayName={displayName} />
-      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)] sm:hidden">
+      <header className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] sm:hidden">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-1">
           <Link
             href="/"
             className="inline-flex min-h-11 min-w-11 items-center text-lg font-semibold tracking-tight"
           >
-            {t("common.appName")}
+            <ForteWordmark name={t("common.appName")} />
           </Link>
           <Link
             href="/profile"
             aria-label={t("nav.profile")}
-            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full bg-[var(--accent-soft-bg)] text-[var(--accent-text)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
           >
             <NavigationIcon name="profile" className="h-5 w-5" />
           </Link>
@@ -100,7 +106,7 @@ export function AppFrame({
       </header>
       <div className="app-content min-w-0 pb-[calc(5rem+var(--app-safe-bottom))] sm:pb-[var(--app-safe-bottom)] sm:pl-52 lg:pl-64">
         <OfflineSyncBridge userId={userId} />
-        {activeWorkout && pathname !== "/workout" ? (
+        {activeWorkout && pathname !== "/" && pathname !== "/workout" ? (
           <div className="resume-outside-logger mx-auto max-w-6xl px-4 pt-4 sm:px-6">
             <WorkoutResumeLink workout={activeWorkout} />
           </div>

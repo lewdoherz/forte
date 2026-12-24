@@ -158,8 +158,8 @@ function ResetPasswordContent() {
 export default function ResetPasswordPage() {
   // useSearchParams needs a Suspense boundary or the production build fails.
   return (
-    <>
-      <div className="fixed right-4 top-4">
+    <div className="training auth-shell">
+      <div className="absolute right-4 top-4">
         {/* Someone who cannot read the current language must be able to switch
             before signing in. */}
         <LanguageSwitcher compact />
@@ -169,6 +169,6 @@ export default function ResetPasswordPage() {
           <ResetPasswordContent />
         </Suspense>
       </main>
-    </>
+    </div>
   );
 }

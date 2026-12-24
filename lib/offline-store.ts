@@ -40,6 +40,7 @@ const CATALOG = "catalog";
 
 const OWNER_KEY = "owner_id";
 const SYNCED_KEY = "last_synced_at";
+const REVISION_KEY = "local_revision";
 const CATALOG_KEY = "snapshot";
 
 const STORE_NAMES = [
@@ -114,6 +115,12 @@ export interface OfflineStore {
   writeWorkout(workout: LoggedWorkout): Promise<void>;
   deleteWorkout(workoutId: string): Promise<void>;
   markPending(workoutId: string): Promise<void>;
+  queueWorkout(workout: LoggedWorkout): Promise<void>;
+  acknowledge(batch: {
+    workouts: LoggedWorkout[];
+    routines: PendingRoutineEntry[];
+    folders: PendingFolderEntry[];
+  }): Promise<number>;
   clearPending(workoutId: string): Promise<void>;
   pendingWorkoutIds(): Promise<string[]>;
   readRoutine(routineId: string): Promise<RoutineTree | undefined>;
@@ -129,6 +136,13 @@ export interface OfflineStore {
   markFolderPending(entry: PendingFolderEntry): Promise<void>;
   clearFolderPending(folderId: string): Promise<void>;
   pendingFolders(): Promise<PendingFolderEntry[]>;
+  revision(): Promise<number>;
+  mergeBootstrap(revision: number, snapshot: {
+    catalog: OfflineCatalogSnapshot;
+    workouts: LoggedWorkout[];
+    folders: RoutineFolder[];
+    routines: RoutineTree[];
+  }): Promise<boolean>;
   readCatalog(): Promise<OfflineCatalogSnapshot | undefined>;
   writeCatalog(snapshot: OfflineCatalogSnapshot): Promise<void>;
   lastSyncedAt(): Promise<string | null>;
@@ -530,12 +544,26 @@ async function claimOwner(db: IDBDatabase, userId: string): Promise<boolean> {
   return ownerChanged;
 }
 
-function createStore(db: IDBDatabase): OfflineStore {
-  const read = <T>(names: string[], run: (tx: IDBTransaction) => Promise<T>): Promise<T> =>
-    transact(db, names, "readonly", run);
-  const write = (names: string[], run: (tx: IDBTransaction) => Promise<unknown>): Promise<void> =>
-    transact<void>(db, names, "readwrite", async (tx) => {
+// Handles to the shared account database must not follow a different user
+// when the owner changes. Check inside the same transaction as the access.
+function createStore(db: IDBDatabase, expectedOwner?: string): OfflineStore {
+  const revision = async (tx: IDBTransaction) =>
+    (await fromRequest<number | undefined>(tx.objectStore(META).get(REVISION_KEY))) ?? 0;
+  const advance = async (tx: IDBTransaction) =>
+    fromRequest(tx.objectStore(META).put((await revision(tx)) + 1, REVISION_KEY));
+  const access = <T>(names: string[], mode: IDBTransactionMode, run: (tx: IDBTransaction) => Promise<T>) =>
+    transact<T>(db, names.includes(META) ? names : [META, ...names], mode, async (tx) => {
+      if (expectedOwner && await fromRequest(tx.objectStore(META).get(OWNER_KEY)) !== expectedOwner) {
+        throw new Error("Offline account changed");
+      }
+      return run(tx);
+    });
+  const read = <T>(names: string[], run: (tx: IDBTransaction) => Promise<T>) =>
+    access(names, "readonly", run);
+  const write = (names: string[], run: (tx: IDBTransaction) => Promise<unknown>) =>
+    access(names, "readwrite", async (tx) => {
       await run(tx);
+      if (names.some(name => name !== META && name !== CATALOG)) await advance(tx);
     });
 
   return {
@@ -565,6 +593,33 @@ function createStore(db: IDBDatabase): OfflineStore {
       write([WORKOUTS, PENDING], async (tx) => {
         await fromRequest(tx.objectStore(WORKOUTS).delete(workoutId));
         await fromRequest(tx.objectStore(PENDING).delete(workoutId));
+      }),
+
+    queueWorkout: (workout) =>
+      write([WORKOUTS, PENDING], async (tx) => {
+        await fromRequest(tx.objectStore(WORKOUTS).put(workout, workout.id));
+        await fromRequest(tx.objectStore(PENDING).put(workout.id, workout.id));
+      }),
+
+    // An HTTP acknowledgement covers the submitted snapshot, never a later
+    // local edit. Compare and remove in one transaction, including for deletes.
+    acknowledge: ({ workouts, routines, folders }) =>
+      access([WORKOUTS, PENDING, PENDING_ROUTINES, PENDING_FOLDERS], "readwrite", async (tx) => {
+        let count = 0;
+        async function clearIfUnchanged(items: { id: string }[], source: string, pending: string) {
+          for (const item of items) {
+            const current = await fromRequest(tx.objectStore(source).get(item.id));
+            if (current && JSON.stringify(current) === JSON.stringify(item)) {
+              await fromRequest(tx.objectStore(pending).delete(item.id));
+              count++;
+            }
+          }
+        }
+        await clearIfUnchanged(workouts, WORKOUTS, PENDING);
+        await clearIfUnchanged(routines, PENDING_ROUTINES, PENDING_ROUTINES);
+        await clearIfUnchanged(folders, PENDING_FOLDERS, PENDING_FOLDERS);
+        if (count) await advance(tx);
+        return count;
       }),
 
     markPending: (workoutId) =>
@@ -638,6 +693,38 @@ function createStore(db: IDBDatabase): OfflineStore {
         fromRequest<PendingFolderEntry[]>(tx.objectStore(PENDING_FOLDERS).getAll()),
       ),
 
+    revision: () => read([META], revision),
+
+    // Never apply an older server read after a local edit or acknowledgement,
+    // even when that edit has already left the queue. Check all pending markers
+    // and apply the complete snapshot inside the same IndexedDB transaction.
+    mergeBootstrap: (expected, { catalog, workouts, routines, folders }) =>
+      access(STORE_NAMES, "readwrite", async (tx) => {
+        if (await revision(tx) !== expected) return false;
+        async function merge<T extends { id: string }>(
+          name: string, pending: string, incoming: T[], removeMissing: (row: T) => boolean,
+        ) {
+          const target = tx.objectStore(name);
+          const keep = new Set(await fromRequest(tx.objectStore(pending).getAllKeys()));
+          const ids = new Set(incoming.map(item => item.id));
+          for (const local of await fromRequest<T[]>(target.getAll())) {
+            if (!keep.has(local.id) && !ids.has(local.id) && removeMissing(local)) {
+              await fromRequest(target.delete(local.id));
+            }
+          }
+          for (const item of incoming) {
+            if (!keep.has(item.id)) await fromRequest(target.put(item, item.id));
+          }
+        }
+        await fromRequest(tx.objectStore(CATALOG).put(catalog, CATALOG_KEY));
+        await merge(FOLDERS, PENDING_FOLDERS, folders, () => true);
+        await merge(ROUTINES, PENDING_ROUTINES, routines, () => true);
+        // Bootstrap returns only recent completed sessions. Retain older history.
+        await merge(WORKOUTS, PENDING, workouts, row => row.ended_at === null);
+        await advance(tx);
+        return true;
+      }),
+
     readCatalog: () =>
       read([CATALOG], (tx) =>
         fromRequest<OfflineCatalogSnapshot | undefined>(tx.objectStore(CATALOG).get(CATALOG_KEY)),
@@ -655,8 +742,9 @@ function createStore(db: IDBDatabase): OfflineStore {
     setLastSyncedAt: (iso) =>
       write([META], (tx) => fromRequest(tx.objectStore(META).put(iso, SYNCED_KEY))),
 
+    // Sign-out must leave every store empty, including the revision key.
     clear: () =>
-      write(STORE_NAMES, async (tx) => {
+      access(STORE_NAMES, "readwrite", async (tx) => {
         for (const name of STORE_NAMES) {
           await fromRequest(tx.objectStore(name).clear());
         }
@@ -794,7 +882,7 @@ export async function openOfflineStore(userId: string): Promise<OfflineStore> {
   const db = await openDatabase();
   const ownerChanged = await serialized(() => claimOwner(db, userId));
   if (ownerChanged) await clearPrivateRouteCaches();
-  return createStore(db);
+  return createStore(db, userId);
 }
 
 /**
@@ -811,7 +899,7 @@ export async function openExistingOfflineStore(): Promise<{
   const store = createStore(db);
   const owner = await store.ownerId();
   if (!owner || owner === LOCAL_GUEST_OWNER) return null;
-  return { ownerId: owner, store };
+  return { ownerId: owner, store: createStore(db, owner) };
 }
 
 export async function prepareOfflineDataForUser(userId: string): Promise<void> {

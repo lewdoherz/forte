@@ -14,6 +14,16 @@ Install an upgrade over an existing Android installation only after checking the
 
 Native load, retry and authentication-error strings use Android `values`/`values-zh-rCN` and iOS `en.lproj`/`zh-Hans.lproj` platform resources. The device locale selects these strings. The shared web UI has its own EN/zh-CN language setting; changing it does not change the native fallback language.
 
+## Local design preview
+
+Forte Preview on Android is a separate package (`com.lewdoherz.forte.roadmap`). It uses the local debug signing identity, disables WebView debugging and reserves the live `forte://auth/callback` handler for regular Forte. Use email sign-in in Preview. The regular app, its account store and its pending changes stay separate.
+
+On a fresh launch with the family host, Preview starts in the embedded training app. **Connect** opens the hosted site, whose design can differ until a web deployment. Preview authentication uses the selected server. While connected to a real account, changes can synchronize to that account. Use a disposable test environment for write tests.
+
+After changing the web UI or sync logic, regenerate the offline package before building either platform. Use the intended `NEXT_PUBLIC_MEDIA_BASE_URL`, build with `bun run build --webpack`, then run `bun run scripts/build-mobile-bundle.ts --skip-next-build` from the repo root. Keep the font license with the static files. Run `bun run verify:recovery`, `bun run verify:service-worker` and `bun run verify:mobile-bundle` in addition to the normal tests. The bundle check opens both packaged HTML files in a fresh Chromium profile with network requests intercepted. It checks the local typeface, exercise picker and workout recovery after reloading. The iOS catalog handler is simulated. Native acceptance still requires WKWebView and a device or simulator.
+
+From `mobile/android`, run `gradlew.bat :app:assemblePreview :app:testPreviewUnitTest` on Windows or `sh ./gradlew :app:assemblePreview :app:testPreviewUnitTest` on macOS or Linux. Check the package ID and signer before installing `app/build/outputs/apk/preview/app-preview.apk`. Never use it as an update to regular Forte.
+
 ## Android personal installation
 
 Requires JDK 21, Android SDK platform 36/build-tools 36.0.0, accepted SDK licenses and `ANDROID_HOME`. The official Gradle 8.13 wrapper pins its distribution SHA-256; AGP is 8.13.2. Minimum Android version is 11/API 30. Keep SDK paths and signing secrets outside Git.

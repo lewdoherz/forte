@@ -19,6 +19,7 @@ android {
         targetSdk 36
         versionCode 7
         versionName '1.2.3'
+        manifestPlaceholders = [forteName: 'forte', forteCallback: 'forte']
         buildConfigField 'String', 'FORTE_ORIGIN', '"' + origin + '"'
     }
     buildFeatures { buildConfig true }
@@ -34,6 +35,16 @@ android {
     }
     buildTypes {
         release { signingConfig signingConfigs.release }
+        // Local UI preview lives alongside the signed app. Keep the live
+        // sign-in callback and release keystore out of this variant.
+        preview {
+            applicationIdSuffix '.roadmap'
+            versionNameSuffix '-test'
+            manifestPlaceholders = [forteName: 'Forte Preview', forteCallback: 'forte-preview']
+            signingConfig signingConfigs.debug
+            debuggable false
+            matchingFallbacks = ['debug']
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     androidResources {

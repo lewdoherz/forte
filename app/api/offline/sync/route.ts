@@ -33,7 +33,10 @@ const PERMANENT_ERRORS = new Set([
  */
 export async function POST(request: Request) {
   const session = await getSession();
-  if (!session) {
+  // Older installed apps do not send an owner. New clients bind each
+  // queued batch to the session that created it, even across cookie changes.
+  const queueOwner = request.headers.get("X-Forte-Owner");
+  if (!session || (queueOwner !== null && queueOwner !== session.user.id)) {
     return NextResponse.json(
       { error: "Session expired. Sign in to sync your saved changes.", code: "UNAUTHORIZED" },
       { status: 401, headers: { "Cache-Control": "no-store" } },

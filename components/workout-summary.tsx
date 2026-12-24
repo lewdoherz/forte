@@ -78,7 +78,7 @@ export async function WorkoutSummary({
                 <span className="w-28 shrink-0 break-words text-sm text-[#eef5ef]">{row.label}</span>
                 <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-[#34463a]">
                   <span
-                    className="block h-full rounded-full bg-[#d6f077]"
+                    className="block h-full rounded-full bg-[var(--accent)]"
                     style={{ width: `${row.percent}%` }}
                   />
                 </span>

@@ -1,5 +1,6 @@
 "use client";
 
+import { ForteWordmark } from "@/components/forte-mark";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -99,6 +100,7 @@ export function SignUpForm({ providers = [] }: { providers?: SocialProviderId[] 
 
   return (
     <section className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
+      <div className="auth-title"><ForteWordmark name={t("common.appName")} /></div>
       <h1 className="text-xl font-semibold">{t("auth.signUp.title")}</h1>
 
       {errorKey ? (

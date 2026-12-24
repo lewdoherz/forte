@@ -86,6 +86,9 @@ async function createPostgres(adminUrl: string): Promise<TestDatabase> {
     query,
     close: async () => {
       await db.destroy();
+      // Suites using only exec/query never initialize Kysely's lazy driver.
+      // Close their pg clients before dropping the fixture database.
+      if (!pool.ending) await pool.end();
       // Leave no trace: the scratch database is dropped once the suite is done.
       // Without this a run against a managed server accumulates stranded
       // databases — it did, the first time the suite was pointed at a real one.

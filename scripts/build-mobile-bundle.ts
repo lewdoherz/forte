@@ -95,7 +95,7 @@ async function fetchOfflineAppHtml(): Promise<string> {
 
 function extractStaticPaths(html: string): string[] {
   const paths = new Set<string>();
-  const regex = /\/_next\/static\/[^"'\s<>()\\,;]+/g;
+  const regex = /\/_next\/static\/[^"'\s<>\\,;]+/g;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(html)) !== null) {
     const clean = match[0].replace(/[.,;]+$/, "");
@@ -118,16 +118,34 @@ function inlineForIOS(html: string, staticPaths: string[]): string {
     `}return el;};})();</script>`;
   let out = html.replace("<head>", `<head>${assetBaseScript}`);
 
+  // The runtime below is already inline. Don't preload it from the live origin.
+  out = out.replace(
+    /<link\b(?=[^>]*\brel="(?:preload|modulepreload)")(?=[^>]*\bhref="\/_next\/static\/[^"]+\.js(?:\?[^"]*)?")[^>]*>/gi,
+    "",
+  );
+  // The local variable font is preloaded by Next. In the iOS HTML the
+  // stylesheet is inline, so its absolute URLs would target the live site.
+  out = out.replace(/<link\b[^>]*href="\/_next\/static\/media\/[^"]+\.woff2(?:\?[^"]*)?"[^>]*>/g, "");
   // Inline stylesheets so WKWebView loadHTMLString renders with zero network requests.
   for (const rel of staticPaths.filter((p) => p.endsWith(".css"))) {
     const disk = join(ROOT, ".next", rel.replace(/^\/_next\//, ""));
     if (!existsSync(disk)) continue;
-    const css = readFileSync(disk, "utf8");
+    const css = readFileSync(disk, "utf8").replace(
+      /url\(["']?\/_next\/static\/media\/([\w.-]+\.woff2)(?:\?[^)"']*)?["']?\)/g,
+      (_, file: string) => {
+        const bytes = readFileSync(join(ROOT, ".next", "static", "media", file));
+        return `url("data:font/woff2;base64,${bytes.toString("base64")}")`;
+      },
+    );
     const linkPattern = new RegExp(
       `<link[^>]+href="${rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\?[^"]*)?"[^>]*>`,
       "g",
     );
-    out = out.replace(linkPattern, `<style>${css}</style>`);
+    out = out.replace(linkPattern, () => `<style>${css}</style>`);
+    // During hydration Next replays both the style hint and stylesheet link
+    // from its serialized component data. Resolve those through the same
+    // WKURLSchemeHandler as the lazy chunks, never the hosted application.
+    out = out.replaceAll(`\\"${rel}\\"`, `\\"forte-asset://local${rel}\\"`);
   }
 
   // Inline script tags referenced directly in the HTML document.
@@ -139,7 +157,12 @@ function inlineForIOS(html: string, staticPaths: string[]): string {
       `<script([^>]*)src="${rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\?[^"]*)?"([^>]*)><\\/script>`,
       "g",
     );
-    out = out.replace(scriptPattern, `<script>${js}</script>`);
+    // Next reads document.currentScript.src synchronously during bootstrap.
+    // Give that inline element its original bundle URL without creating a
+    // network-loading src attribute or changing any other script element.
+    const originalSrc = JSON.stringify(`forte-asset://local${rel}`);
+    const identity = `Object.defineProperty(document.currentScript,"src",{configurable:true,value:${originalSrc}});`;
+    out = out.replace(scriptPattern, () => `<script>${identity}${js}</script>`);
   }
 
   return out;
@@ -167,10 +190,18 @@ async function main() {
   mkdirSync(join(OFFLINE_DIST, "ios"), { recursive: true });
   writeFileSync(join(OFFLINE_DIST, "android", "offline-app.html"), html, "utf8");
   const iosHtml = inlineForIOS(html, staticPaths);
+  if (/<(?:script|link)\b[^>]*(?:src|href)="\/_next\/static\/[^"]+"[^>]*>/i.test(iosHtml)) {
+    throw new Error("iOS offline shell still references external static scripts or stylesheets");
+  }
   writeFileSync(join(OFFLINE_DIST, "ios", "offline-app.html"), iosHtml, "utf8");
 
   // Copy every /_next/static/* file so both entry and dynamic lazy chunks resolve offline.
   cpSync(join(ROOT, ".next", "static"), join(OFFLINE_DIST, "_next", "static"), { recursive: true });
+
+  cpSync(
+    join(ROOT, "public", "dm-sans-license.txt"),
+    join(OFFLINE_DIST, "_next", "static", "media", "dm-sans-license.txt"),
+  );
 
   // Verify every static path referenced by HTML exists in offline-dist.
   for (const rel of staticPaths) {

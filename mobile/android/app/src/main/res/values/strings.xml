@@ -14,4 +14,5 @@
     <string name="rest_countdown">Rest timer</string>
     <string name="rest_finished">Rest complete</string>
     <string name="rest_ready">Ready for your next set</string>
+    <string name="preview_email_only">Sign in with your email address in Forte Preview.</string>
 </resources>
