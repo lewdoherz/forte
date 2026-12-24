@@ -145,8 +145,9 @@ also live in [`mobile/`](mobile/README.md):
 | iOS/iPadOS 17.4+ | Swift + WKWebView | Build and sign with Xcode on macOS |
 
 Both load the configured HTTPS deployment, defaulting to
-`https://forte-delta.vercel.app`. They reuse web accounts and server behavior;
-they do not bundle Next.js or the database and do not promise offline startup.
+`https://forte.lewsherz.org`. They include an offline training shell and use the
+hosted server for account sign-in and synchronization. See the
+[mobile transition notes](mobile/README.md) before upgrading a previous installation.
 External HTTPS links open outside the app. Social sign-in uses the system browser,
 an expiring PKCE-bound one-time code, and native HttpOnly cookie installation.
 Session tokens never cross URLs or JavaScript. There is no cleartext allowance,

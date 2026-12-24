@@ -5,7 +5,7 @@ on:
       host:
         description: HTTPS deployment hostname (no scheme, port, or path)
         required: true
-        default: forte-delta.vercel.app
+        default: forte.lewsherz.org
 permissions:
   contents: read
 jobs:
@@ -55,7 +55,10 @@ jobs:
           set -euo pipefail
           [[ "$FORTE_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]] || exit 1
           sh ./gradlew assembleRelease "-PforteOrigin=https://$FORTE_HOST"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk | tee "$RUNNER_TEMP/forte-cert.txt"
+          expected=2e539180467c6cb0c06d39808297e8565895b9b0dfd2d7daa7e361786406fe6a
+          actual="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}' "$RUNNER_TEMP/forte-cert.txt")"
+          [[ "$actual" == "$expected" ]] || { echo "::error::Unexpected Forte signing certificate."; exit 1; }
       - name: Remove runner signing material
         if: always()
         shell: bash
@@ -66,6 +69,8 @@ jobs:
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
   ios:
+    # The Android-only candidate must not run the iOS simulator install.
+    if: github.ref != 'refs/heads/candidate/v1.2.3'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,7 +117,7 @@ jobs:
           name: forte-ios-device-release-UNSIGNED-NOT-INSTALLABLE
           path: mobile/ios/build/forte-ios-device-release-UNSIGNED-NOT-INSTALLABLE.zip
           if-no-files-found: error
-      - name: Smoke rendered production sign-in in an iPhone simulator
+      - name: Check the first access screen in an iPhone simulator
         timeout-minutes: 8
         env:
           FORTE_HOST: ${{ inputs.host }}
@@ -138,24 +143,24 @@ jobs:
           for attempt in $(seq 1 24); do
             xcrun simctl io "$udid" screenshot "$evidence/attempt-$attempt.png"
             set +e
-            "$RUNNER_TEMP/forte-sign-in-ocr" "$evidence/attempt-$attempt.png" "$evidence/attempt-$attempt.txt" \
+            "$RUNNER_TEMP/forte-sign-in-ocr" "$evidence/attempt-$attempt.png" "$evidence/attempt-$attempt.txt" "$FORTE_HOST" \
               > "$evidence/attempt-$attempt-result.txt" 2>&1
             status=$?
             set -e
             cat "$evidence/attempt-$attempt-result.txt"
             if [[ "$status" -eq 0 ]]; then
               {
-                echo '## iPhone simulator sign-in smoke'
-                echo 'A launched Release simulator app screenshot rendered Sign in, Email, and Password, verified by Vision OCR.'
+                echo '## iPhone simulator first access screen'
+                cat "$evidence/attempt-$attempt-result.txt"
                 echo 'Screenshot and recognized-text evidence are uploaded as forte-ios-sign-in-smoke.'
-                echo 'This proves only the rendered signed-out screen, not login, workout logging, keyboard behavior, provider OAuth, or native auth return.'
+                echo 'Account login, offline workouts and authentication return need separate acceptance.'
               } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             [[ "$status" -eq 1 ]] || exit "$status"
             if [[ "$attempt" -lt 24 ]]; then sleep 5; fi
           done
-          echo "::error::The hosted sign-in form did not render all required screenshot/OCR markers within 24 attempts."
+          echo "::error::The expected access screen did not render within 24 attempts."
           exit 1
       - name: Shut down only the simulator booted by this job
         if: always() && env.IOS_SMOKE_UDID != ''

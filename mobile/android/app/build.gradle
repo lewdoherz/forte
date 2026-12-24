@@ -1,5 +1,5 @@
 plugins { id 'com.android.application' }
-def origin = providers.gradleProperty('forteOrigin').getOrElse('https://forte-delta.vercel.app')
+def origin = providers.gradleProperty('forteOrigin').getOrElse('https://forte.lewsherz.org')
 def uri = new URI(origin)
 if (uri.scheme != 'https' || !uri.host || uri.rawUserInfo || uri.rawQuery || uri.rawFragment || !(uri.path in ['', '/']) || (uri.port != -1 && uri.port != 443)) {
     throw new GradleException('forteOrigin must be an HTTPS origin without credentials, path, query, or nonstandard port')
@@ -17,8 +17,8 @@ android {
         applicationId 'com.lewdoherz.forte'
         minSdk 30
         targetSdk 36
-        versionCode 6
-        versionName '1.2.2'
+        versionCode 7
+        versionName '1.2.3'
         buildConfigField 'String', 'FORTE_ORIGIN', '"' + origin + '"'
     }
     buildFeatures { buildConfig true }
@@ -52,6 +52,7 @@ def prepareOfflineAssets = tasks.register('prepareOfflineAssets', Sync) {
     def publicDir = new File(repoRoot, 'public')
     into layout.buildDirectory.dir('generated/offline-assets/www')
     from(new File(offlineDist, 'android/offline-app.html'))
+    from(new File(repoRoot, 'mobile/previous-workouts.html'))
     from(new File(offlineDist, '_next/static')) { into 'next-static' }
     from(new File(publicDir, 'offline-catalog.json'))
     from(new File(publicDir, 'exercise-media/thumbnails')) { into 'exercise-media/thumbnails' }

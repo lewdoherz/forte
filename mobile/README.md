@@ -1,6 +1,14 @@
 # forte native hosted shells
 
-These native HTTPS shells load https://forte-delta.vercel.app, not a bundled Next.js server. Android uses WebView; iPhone and iPad use WKWebView. Native version 1.1.0/build 2 is independent of the web package version. The lowercase f launcher monogram follows the web mark.
+The 1.2.3 build 7 candidate defaults to https://forte.lewsherz.org. Android uses WebView and iPhone and iPad use WKWebView. Both include the offline training shell. The web server and database run separately.
+
+## Hong Kong transition
+
+1. **Connect** uses the family password at the private gateway. The app supplies the gateway username. Sign in to Forte separately using your Hong Kong account. The shell keeps the family password in memory for this session and the same-host native sign-in exchange. Do not put passwords into host settings, URLs, JavaScript or build configuration.
+2. **Work offline** opens the bundled training app. You can also launch it in airplane mode. To return to the gateway after declining the prompt, use **Connect** when you have internet access.
+3. **Previous workouts** on the offline screen lets upgraded installations review device-local guest workouts from the v1.2.2 host. This view is read-only. It does not import workouts, open an account database, resume an old draft or contact Vercel. A new Hong Kong account cannot claim the previous server’s account data. Preserve the old installation and server recovery options until any outstanding private work has been reconciled.
+
+Install an upgrade over an existing Android installation only after checking the package and original signing certificate. Never uninstall, clear storage or use a locally signed debug build to replace the published app. For a pre-release test, use disposable data and an isolated emulator. Verify an offline cold launch both before and after a successful online sign-in, delayed password entry, cancellation, session expiry, reconnect and database row counts after retries. Run `node mobile/verification/previous-workouts.mjs` with Playwright Chromium installed to check the bilingual guest reader.
 
 ## Localization
 
@@ -49,7 +57,7 @@ SDK setup installs current `platform-tools`, not Google's retired `tools` packag
 - `forte-ios-simulator-release`: unsigned Release simulator app ZIP.
 - `forte-ios-device-release-UNSIGNED-NOT-INSTALLABLE`: unsigned Release device app ZIP, not an IPA.
 - `forte-ios-build-logs`: Xcode build logs.
-- `forte-ios-sign-in-smoke`: booted Simulator installation/launch, screenshots and OCR evidence of the actual Email/Password sign-in screen. A Retry/error screen does not pass.
+- `forte-ios-sign-in-smoke` checks the family prompt and both actions for Hong Kong. Custom deployments still require the hosted email and password screen. No family password is supplied to CI. A Retry/error screen fails.
 
 The simulator smoke is not authentication, workout, keyboard, physical-device or App Store verification. Consult the release notes for the jobs and runtime checks that actually succeeded for a particular commit.
 
@@ -58,9 +66,9 @@ The simulator smoke is not authentication, workout, keyboard, physical-device or
 - Cookies and website data persist in private app storage; there is no native account database or token-bearing JavaScript bridge. Android disables backups/device transfers and third-party cookies.
 - Only the configured HTTPS origin remains inside the shell. Other HTTPS links open externally; unsafe schemes, credential-bearing URLs, HTTP/mixed content and Android file/content access are rejected. TLS failures are never bypassed. The custom auth callback is state/PKCE-bound, not a general navigation bypass.
 - Native safe-area/keyboard layout excludes system bars and the software keyboard. Android system Back uses AndroidX `OnBackPressedDispatcher`; activity recreation retains a same-origin route. iOS supports back gestures. Load/server/process failures offer a generic Retry without exposing credentials.
-- Existing account-scoped web offline storage/sync is shared. A fresh installation still requires connectivity; service-worker behavior must be tested on each embedded engine.
+- The bundled offline app and hosted site share account-scoped storage within each origin. A fresh install supports guest training offline. Account authentication and synchronization require connectivity.
 - Changing deployment changes the storage origin. Sign-out revokes the web session and clears private web data. Uninstalling removes local data but does not revoke a server session.
-- No native camera, location, storage permissions, notifications, payments or general browser download manager are added.
+- Rest notifications use the native timer bridge. The gateway and archive add no permissions.
 
 ## Workout verification evidence
 

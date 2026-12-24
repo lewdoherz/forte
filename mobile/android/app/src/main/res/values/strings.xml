@@ -2,4 +2,13 @@
 <resources>
     <string name="load_error">forte could not load. Check your connection and try again.</string>
     <string name="retry">Retry</string>
+    <string name="family_title">Family access</string>
+    <string name="family_message">Enter the family password for forte.lewsherz.org. You’ll sign in to your Forte account next.</string>
+    <string name="family_retry">That password didn’t work. Try the family password for forte.lewsherz.org.</string>
+    <string name="family_password">Family password</string>
+    <string name="work_offline">Work offline</string>
+    <string name="connect">Connect</string>
+    <string name="no_network">Connect to the internet first.</string>
+    <string name="gateway_failed">Access failed. You can keep training offline and try again later.</string>
+    <string name="previous_workouts">Previous workouts</string>
 </resources>

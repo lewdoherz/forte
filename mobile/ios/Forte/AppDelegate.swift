@@ -92,6 +92,13 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private var errorPanel: UIStackView!
     private var lastPage: URL!
     private var origin: URL!
+    private static let familyHost = "forte.lewsherz.org"
+    private static let familyUser = "family"
+    private var familyDeployment: Bool { origin.host == Self.familyHost }
+    private var familyPassword: String?
+    private var passwordAttempts = 0
+    private var offlineByChoice = false
+    private let offlineActions = UIStackView()
     private var chimePlayer: AVAudioPlayer?
     private let pathMonitor = NWPathMonitor()
     private var networkSatisfied = true
@@ -119,7 +126,8 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.limitsNavigationsToAppBoundDomains = true
-        config.applicationNameForUserAgent = "ForteIOS/2"
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1"
+        config.applicationNameForUserAgent = "ForteIOS/" + version
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(self, name: "forteRestTimer")
         config.setURLSchemeHandler(BundledAssetSchemeHandler(), forURLScheme: "forte-asset")
@@ -127,12 +135,35 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         web.navigationDelegate = self
         web.uiDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(web)
+        let connect = UIButton(type: .system)
+        connect.setTitle(NSLocalizedString("connect", comment: ""), for: .normal)
+        connect.addTarget(self, action: #selector(connectToForte), for: .touchUpInside)
+        let previous = UIButton(type: .system)
+        previous.setTitle(NSLocalizedString("previous_workouts", comment: ""), for: .normal)
+        previous.addTarget(self, action: #selector(showPreviousWorkouts), for: .touchUpInside)
+        previous.isHidden = true
+        if familyDeployment {
+            config.websiteDataStore.fetchDataRecords(ofTypes: [WKWebsiteDataTypeIndexedDBDatabases]) { records in
+                previous.isHidden = !records.contains { ["forte-delta.vercel.app", "vercel.app"].contains($0.displayName) }
+            }
+        }
+        offlineActions.addArrangedSubview(connect)
+        offlineActions.addArrangedSubview(previous)
+        offlineActions.distribution = .fillEqually
+        offlineActions.tintColor = UIColor(red: 0.84, green: 0.94, blue: 0.47, alpha: 1)
+        offlineActions.isHidden = true
+        let column = UIStackView(arrangedSubviews: [offlineActions, web])
+        column.axis = .vertical
+        column.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(column)
+        let actionHeight = offlineActions.heightAnchor.constraint(equalToConstant: 44)
+        actionHeight.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            web.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-            web.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-            web.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-            web.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+            actionHeight,
+            column.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+            column.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+            column.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+            column.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
         ])
         let message = UILabel()
         message.text = NSLocalizedString("load_error", comment: "Message shown when the hosted app cannot load")
@@ -196,14 +227,47 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     @objc private func reloadPage() {
         errorPanel.isHidden = true
         web.isHidden = false
-        if !networkSatisfied {
+        if !networkSatisfied || offlineByChoice {
             showBundledOfflineApp()
             return
         }
         web.load(URLRequest(url: lastPage))
     }
 
-    private func showError() { web.isHidden = true; errorPanel.isHidden = false }
+    private func showError() { offlineActions.isHidden = true; web.isHidden = true; errorPanel.isHidden = false }
+
+    @objc private func connectToForte() {
+        guard networkSatisfied else {
+            let alert = UIAlertController(title: NSLocalizedString("no_network", comment: ""), message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: NSLocalizedString("dismiss", comment: ""), style: .default))
+            present(alert, animated: true)
+            return
+        }
+        passwordAttempts = 0
+        offlineByChoice = false
+        lastPage = origin
+        reloadPage()
+    }
+
+    @objc private func showPreviousWorkouts() {
+        guard familyDeployment, presentedViewController == nil,
+              let path = Bundle.main.url(forResource: "previous-workouts", withExtension: "html", subdirectory: "OfflineBundle"),
+              let html = try? String(contentsOf: path, encoding: .utf8) else { return }
+        // Use a separate local document without the main shell’s message handlers.
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .default()
+        config.limitsNavigationsToAppBoundDomains = true
+        let reader = WKWebView(frame: .zero, configuration: config)
+        let page = UIViewController()
+        page.title = NSLocalizedString("previous_workouts", comment: "")
+        page.view = reader
+        page.navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self,
+                                                                 action: #selector(closePreviousWorkouts))
+        present(UINavigationController(rootViewController: page), animated: true)
+        reader.loadHTMLString(html, baseURL: URL(string: "https://forte-delta.vercel.app/"))
+    }
+
+    @objc private func closePreviousWorkouts() { dismiss(animated: true) }
 
     private func showBundledOfflineApp() {
         errorPanel.isHidden = true
@@ -211,7 +275,17 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         if let bundleHTML = Bundle.main.resourceURL?
             .appendingPathComponent("OfflineBundle", isDirectory: true)
             .appendingPathComponent("offline-app.html"),
-           let html = try? String(contentsOf: bundleHTML, encoding: .utf8) {
+           var html = try? String(contentsOf: bundleHTML, encoding: .utf8) {
+            if offlineByChoice {
+                // Do not turn a declined prompt into a stream of background Basic challenges.
+                let policy = """
+                <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' forte-asset:; style-src 'unsafe-inline' forte-asset:; connect-src forte-asset:; img-src data: blob: forte-asset:; media-src forte-asset:; font-src data: forte-asset:">
+                <script>Object.defineProperty(navigator,'onLine',{get:()=>false})</script>
+                """
+                guard let head = html.range(of: "<head>") else { showError(); return }
+                html.insert(contentsOf: policy, at: head.upperBound)
+            }
+            offlineActions.isHidden = !familyDeployment
             let base = origin.appendingPathComponent("offline-app")
             web.loadHTMLString(html, baseURL: base)
             return
@@ -429,12 +503,17 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
         var request = URLRequest(url: origin.appendingPathComponent("api/auth/native/exchange"))
         request.httpMethod = "POST"
+        if familyDeployment, let familyPassword {
+            let data = Data("\(Self.familyUser):\(familyPassword)".utf8)
+            request.setValue("Basic " + data.base64EncodedString(), forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
             "code": code, "verifier": pending.verifier, "platform": "ios"
         ])
         request.timeoutInterval = 30
         let config = URLSessionConfiguration.ephemeral
+        config.urlCredentialStorage = nil
         config.httpCookieStorage = nil
         config.httpShouldSetCookies = false
         config.urlCache = nil
@@ -481,8 +560,82 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }.resume()
     }
 
+    private func workOffline() {
+        familyPassword = nil
+        offlineByChoice = true
+        showBundledOfflineApp()
+    }
+
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodHTTPBasic else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard familyDeployment, webView === web, !offlineByChoice,
+              space.protocol?.lowercased() == "https", space.host.lowercased() == Self.familyHost,
+              space.port == 443, space.proxyType == nil, space.realm == "restricted",
+              presentedViewController == nil else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        if let password = familyPassword, challenge.previousFailureCount == 0 {
+            let credential = URLCredential(user: Self.familyUser, password: password, persistence: .none)
+            completionHandler(.useCredential, credential)
+            return
+        }
+        familyPassword = nil
+        let attempts = max(passwordAttempts, challenge.previousFailureCount)
+        guard attempts < 3 else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            workOffline()
+            let failure = UIAlertController(title: NSLocalizedString("gateway_failed", comment: ""), message: nil, preferredStyle: .alert)
+            failure.addAction(UIAlertAction(title: NSLocalizedString("dismiss", comment: ""), style: .default))
+            present(failure, animated: true)
+            return
+        }
+        let openingHome = webView.isLoading && lastPage == origin
+        let prompt = UIAlertController(title: NSLocalizedString("family_title", comment: ""),
+                                       message: NSLocalizedString(attempts == 0 ? "family_message" : "family_retry", comment: ""),
+                                       preferredStyle: .alert)
+        prompt.addTextField { field in
+            field.placeholder = NSLocalizedString("family_password", comment: "")
+            field.isSecureTextEntry = true
+            field.autocorrectionType = .no
+            field.autocapitalizationType = .none
+        }
+        prompt.addAction(UIAlertAction(title: NSLocalizedString("work_offline", comment: ""), style: .cancel) { [weak self] _ in
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            self?.workOffline()
+        })
+        prompt.addAction(UIAlertAction(title: NSLocalizedString("connect", comment: ""), style: .default) { [weak self, weak prompt] _ in
+            guard let self, let password = prompt?.textFields?.first?.text else {
+                completionHandler(.cancelAuthenticationChallenge, nil)
+                return
+            }
+            self.passwordAttempts = attempts + 1
+            self.familyPassword = password
+            let credential = URLCredential(user: Self.familyUser, password: password, persistence: .none)
+            completionHandler(.useCredential, credential)
+            // The worker can finish the home GET with an offline fallback while prompting.
+            if openingHome && !self.web.isLoading && self.networkSatisfied {
+                self.web.load(URLRequest(url: self.origin))
+            }
+        })
+        present(prompt, animated: true)
+    }
+
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if offlineByChoice && !(sameOrigin(url) && url.path == Self.offlineAppPath) && url.absoluteString != "about:blank" {
+            decisionHandler(.cancel)
+            return
+        }
+        if url.absoluteString == "about:blank" && action.navigationType == .other {
+            decisionHandler(.allow)
+            return
+        }
         if sameOrigin(url) {
             if url.path == "/auth/native/start" {
                 decisionHandler(.cancel)
@@ -509,12 +662,16 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        if let url = webView.url, sameOrigin(url), url.path != Self.offlineAppPath { lastPage = url }
+        if let url = webView.url, sameOrigin(url), url.path != Self.offlineAppPath {
+            offlineActions.isHidden = true
+            passwordAttempts = 0
+            lastPage = url
+        }
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         let code = (error as NSError).code
-        if code == NSURLErrorCancelled { return }
+        if code == NSURLErrorCancelled || (offlineByChoice && code == NSURLErrorUserCancelledAuthentication) { return }
         if [NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost, NSURLErrorTimedOut].contains(code) {
             showBundledOfflineApp()
         } else {
@@ -523,10 +680,18 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { showError() }
+        let code = (error as NSError).code
+        if code != NSURLErrorCancelled && !(offlineByChoice && code == NSURLErrorUserCancelledAuthentication) { showError() }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        if familyDeployment, response.isForMainFrame, let http = response.response as? HTTPURLResponse,
+           let url = http.url, sameOrigin(url), http.statusCode == 401,
+           http.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased() == "basic realm=\"restricted\"" {
+            decisionHandler(.cancel)
+            if !offlineByChoice { workOffline() }
+            return
+        }
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse, http.statusCode >= 500 {
             showError(); decisionHandler(.cancel)
         } else { decisionHandler(.allow) }

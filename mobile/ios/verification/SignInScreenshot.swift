@@ -2,8 +2,8 @@ import Foundation
 import Vision
 
 // CI-only image recognition. This helper is deliberately not part of the app target.
-guard CommandLine.arguments.count == 3 else {
-    fputs("Usage: SignInScreenshot <screenshot.png> <recognized-text.txt>\n", stderr)
+guard CommandLine.arguments.count == 4 else {
+    fputs("Usage: SignInScreenshot <screenshot.png> <recognized-text.txt> <host>\n", stderr)
     exit(3)
 }
 let screenshotURL = URL(fileURLWithPath: CommandLine.arguments[1])
@@ -29,6 +29,19 @@ do {
     let loadError = normalized.contains("forte could not load") ||
         normalized.contains("check your connection and try again")
     let retry = contains("\\bretry\\b")
+    if CommandLine.arguments[3].lowercased() == "forte.lewsherz.org" {
+        if loadError || retry {
+            print("FAIL: native load error at the family gateway.")
+            exit(2)
+        }
+        guard contains("family\\s+access"), contains("family\\s+password"),
+              contains("work\\s+offline"), contains("\\bconnect\\b") else {
+            print("WAIT: family access screen incomplete.")
+            exit(1)
+        }
+        print("PASS: family password prompt, Work offline and Connect visible. No password was entered. Forte sign-in remains untested.")
+        exit(0)
+    }
     if loadError || (retry && !(signIn && email && password)) {
         print("FAIL: native Retry/load-error UI rendered instead of the hosted sign-in form.")
         exit(2)

@@ -7,3 +7,12 @@
 "auth_error_title" = "登录未完成";
 "auth_error" = "您现有的账户和数据未改变。请重新尝试登录。";
 "dismiss" = "好";
+"family_title" = "家庭访问";
+"family_message" = "请输入 forte.lewsherz.org 的家庭访问密码，然后登录你的 Forte 账户。";
+"family_retry" = "密码有误。请重试 forte.lewsherz.org 的家庭访问密码。";
+"family_password" = "家庭访问密码";
+"work_offline" = "离线使用";
+"connect" = "连接";
+"no_network" = "请先连接互联网。";
+"gateway_failed" = "访问失败。你可以继续离线训练，稍后再试。";
+"previous_workouts" = "旧版训练记录";
