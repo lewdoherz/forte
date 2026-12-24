@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.app.AlarmManager;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -28,12 +27,14 @@ import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.provider.Settings;
 import android.text.InputType;
+import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
 import android.webkit.*;
 import android.widget.*;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.lifecycle.Lifecycle;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -45,7 +46,6 @@ import org.json.JSONObject;
 
 public final class MainActivity extends ComponentActivity {
     private static final int REQUEST_POST_NOTIFICATIONS = 4103;
-    private static final int ALARM_REQUEST_CODE = 4104;
     private static final String BUNDLE_ROOT = "www";
 
     private WebView web;
@@ -68,6 +68,7 @@ public final class MainActivity extends ComponentActivity {
     private boolean browserLaunched;
     private boolean notificationRequested;
     private volatile boolean offlineModeForced;
+    private volatile boolean resumed;
 
     private final NativeAuth.Listener authListener = success -> {
         if (success) {
@@ -535,11 +536,10 @@ public final class MainActivity extends ComponentActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (!isOfflineNow()) {
             offlineModeForced = false;
         }
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) nm.cancel(RestTimerReceiver.NOTIFICATION_ID);
         if (browserAway && !auth.busy()) {
             browserAway = false;
             browserLaunched = false;
@@ -606,30 +606,6 @@ public final class MainActivity extends ComponentActivity {
             notificationRequested = true;
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_POST_NOTIFICATIONS);
         }
-    }
-
-    private PendingIntent restAlarmIntent(String key, boolean sound, boolean vibrate, String title, String body) {
-        Intent intent = new Intent(this, RestTimerReceiver.class);
-        intent.putExtra(RestTimerReceiver.EXTRA_KEY, key);
-        intent.putExtra(RestTimerReceiver.EXTRA_SOUND, sound);
-        intent.putExtra(RestTimerReceiver.EXTRA_VIBRATE, vibrate);
-        intent.putExtra(RestTimerReceiver.EXTRA_TITLE, title);
-        intent.putExtra(RestTimerReceiver.EXTRA_BODY, body);
-        return PendingIntent.getBroadcast(
-                this,
-                ALARM_REQUEST_CODE,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-    }
-
-    private void cancelRestAlarm() {
-        AlarmManager alarms = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-        if (alarms != null) {
-            alarms.cancel(restAlarmIntent("", true, true, "", ""));
-        }
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        if (nm != null) nm.cancel(RestTimerReceiver.NOTIFICATION_ID);
     }
 
     private boolean playLocalChimeWav() {
@@ -799,8 +775,7 @@ public final class MainActivity extends ComponentActivity {
 
         @JavascriptInterface
         public String triggerForegroundRestAlert(String key, boolean sound, boolean vibrate) {
-            if (RestTimerReceiver.isKeyAlerted(getApplicationContext(), key)) {
-                runOnUiThread(MainActivity.this::cancelRestAlarm);
+            if (!RestTimerReceiver.state(MainActivity.this).claimForeground(key)) {
                 JSONObject already = new JSONObject();
                 try {
                     already.put("soundRequested", sound);
@@ -813,43 +788,45 @@ public final class MainActivity extends ComponentActivity {
                 }
                 return already.toString();
             }
-            RestTimerReceiver.markKeyAlerted(getApplicationContext(), key);
-            runOnUiThread(MainActivity.this::cancelRestAlarm);
+            // The WebView can keep ticking behind the lock screen while the
+            // countdown service runs. Use the system notification in that case.
+            if (!resumed) {
+                Log.i("ForteRest", "Background WebView claimed expiry");
+                runOnUiThread(() -> {
+                    try {
+                        RestTimerReceiver.postCompletion(MainActivity.this, sound, vibrate, null, null);
+                    } finally {
+                        RestAlarm.stop(MainActivity.this);
+                    }
+                });
+                return "{\"notificationRequested\":true}";
+            }
+            Log.i("ForteRest", "Foreground WebView claimed expiry");
+            runOnUiThread(() -> RestAlarm.stop(MainActivity.this));
             return triggerLocalAlertWithReport(sound, vibrate);
         }
 
         @JavascriptInterface
         public void scheduleRestTimer(String key, long triggerAtMs, boolean sound, boolean vibrate, String title, String body) {
+            if (!sound && !vibrate) {
+                cancelRestTimer();
+                return;
+            }
+            // Focus can replay the last running snapshot just before the JS expiry tick.
+            if (triggerAtMs <= System.currentTimeMillis()) return;
+            long generation = RestTimerReceiver.state(MainActivity.this).arm(key);
+            if (generation == 0) return;
             runOnUiThread(() -> {
-                cancelRestAlarm();
-                if (!sound && !vibrate) return;
-                long delay = triggerAtMs - System.currentTimeMillis();
-                if (delay <= 500) return;
                 maybeRequestNotificationPermission();
-                RestTimerReceiver.ensureChannels(getApplicationContext());
-
-                AlarmManager alarms = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
-                if (alarms == null) return;
-                PendingIntent pi = restAlarmIntent(key, sound, vibrate, title, body);
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        if (alarms.canScheduleExactAlarms()) {
-                            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-                        } else {
-                            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-                        }
-                    } else {
-                        alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-                    }
-                } catch (SecurityException ignored) {
-                    alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
-                }
+                RestAlarm.schedule(MainActivity.this, key, generation, triggerAtMs, sound, vibrate,
+                        title, body, getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED));
             });
         }
 
         @JavascriptInterface
         public void cancelRestTimer() {
-            runOnUiThread(MainActivity.this::cancelRestAlarm);
+            RestTimerReceiver.state(MainActivity.this).cancel();
+            runOnUiThread(() -> RestAlarm.stop(MainActivity.this));
         }
 
         @JavascriptInterface
@@ -1078,6 +1055,7 @@ public final class MainActivity extends ComponentActivity {
 
     @Override
     protected void onPause() {
+        resumed = false;
         CookieManager.getInstance().flush();
         super.onPause();
     }

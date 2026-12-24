@@ -70,6 +70,16 @@ The simulator smoke is not authentication, workout, keyboard, physical-device or
 - Changing deployment changes the storage origin. Sign-out revokes the web session and clears private web data. Uninstalling removes local data but does not revoke a server session.
 - Rest notifications use the native timer bridge. The gateway and archive add no permissions.
 
+## Android rest alerts
+
+The native alarm, WebView and countdown share a single expiry decision. A new set, a deadline adjustment or a change in alert preferences replaces the scheduled callback. Skip invalidates it. The completion notification uses the existing sound and vibration channels, clears on tap and expires after one minute.
+
+On Xiaomi-family phones a visible workout can also start a silent notification countdown for rests of up to ten minutes. This addresses delayed alarm broadcasts seen while HyperOS froze the app. The non-exported service uses `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` and `WAKE_LOCK`. Its partial CPU lock covers the rest with one second of timeout margin. It never turns on the screen. The normal system alarm remains scheduled if the service cannot start, the process exits or the rest exceeds ten minutes. No battery restriction changes are required by the code.
+
+From `mobile/android`, run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`. From the repository root, run `bun run scripts/verify-rest-countdown.ts`. These checks do not establish physical delivery.
+
+For device acceptance, use a matching signed build and a fresh test draft. Verify both Home then lock and direct lock in airplane mode. Compare the scheduled deadline with the `ForteRest` event, Android notification 4102 and actual sound and vibration. Check the four output combinations, +15s, Skip and no replay at unlock. Confirm the quiet countdown notification (4105), service and wake lock disappear on expiry or cancellation. Keep account details and raw phone logs out of the repository.
+
 ## Workout verification evidence
 
 The local redesign check used an Android 15/API 35 emulator, WebView 124.0.6367.219, a 412 × 842 CSS-pixel WebView and a production-built server with disposable PostgreSQL. Its isolated HTTPS test CA is trusted only by the debug fixture, never by Release configuration.

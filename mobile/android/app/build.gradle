@@ -73,6 +73,7 @@ tasks.named('preBuild') {
 dependencies {
     implementation 'androidx.activity:activity:1.10.1'
     implementation 'androidx.browser:browser:1.8.0'
+    testImplementation 'junit:junit:4.13.2'
 }
 gradle.taskGraph.whenReady { graph ->
     if (graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') } && !signingReady) {

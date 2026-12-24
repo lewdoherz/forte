@@ -11,4 +11,7 @@
     <string name="no_network">请先连接互联网。</string>
     <string name="gateway_failed">访问失败。你可以继续离线训练，稍后再试。</string>
     <string name="previous_workouts">旧版训练记录</string>
+    <string name="rest_countdown">休息计时器</string>
+    <string name="rest_finished">休息结束</string>
+    <string name="rest_ready">可以开始下一组了</string>
 </resources>
