@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { DurationRecordDirection, ExerciseType, SetType, WorkoutSet } from "@/schema/types";
+import type { DurationRecordDirection, ExerciseType, SetType } from "@/schema/types";
+import { blankSet, canSubstitute, substituteExercise } from "@/lib/workout-reuse";
 import {
   cacheCurrentOfflineRoute,
   LOCAL_GUEST_OWNER,
+  navigateOffline,
   openOfflineStore,
   type OfflineStore,
 } from "@/lib/offline-store";
@@ -82,24 +84,6 @@ function previousText(
   return set ? formatSetValues(set, exerciseType, locale) : "—";
 }
 
-function blankSet(workoutExerciseId: string, position: number, now: Date): WorkoutSet {
-  return {
-    id: crypto.randomUUID(),
-    workout_exercise_id: workoutExerciseId,
-    position,
-    set_type: "normal",
-    reps: null,
-    weight_kg: null,
-    duration_seconds: null,
-    distance_meters: null,
-    rpe: null,
-    metrics: {},
-    completed_at: null,
-    created_at: now,
-    updated_at: now,
-  };
-}
-
 export function WorkoutLogger({
   initial,
   userId,
@@ -137,7 +121,9 @@ export function WorkoutLogger({
   const workoutRef = useRef(initial);
 
   const [previousById, setPreviousById] = useState(previous);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<{ replaceId?: string } | null>(null);
+  const [swapping, setSwapping] = useState(false);
+  const replacing = workout.exercises.find((exercise) => exercise.id === picker?.replaceId);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
@@ -357,17 +343,25 @@ export function WorkoutLogger({
   );
 
   const commit = useCallback(
-    (next: LoggedWorkout): Promise<void> => {
+    (next: LoggedWorkout, waitForStorage = false): Promise<void> => {
+      const previous = workoutRef.current;
       revisionRef.current += 1;
       workoutRef.current = next;
-      setWorkout(next);
+      if (!waitForStorage) setWorkout(next);
       setSyncState(userId === LOCAL_GUEST_OWNER || !navigator.onLine ? "offline" : "pending");
       if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
-      const persisted = persist(next).catch(() => {
+      return persist(next).then(() => {
+        // A confirmed swap must survive even an immediate reload of the logger.
+        if (waitForStorage && workoutRef.current === next) setWorkout(next);
+        scheduleSync();
+      }).catch(() => {
+        if (waitForStorage && workoutRef.current === next) {
+          workoutRef.current = previous;
+          revisionRef.current += 1;
+        }
         setSyncError(t("logger.sync.storageUnavailable"));
+        if (!waitForStorage) scheduleSync();
       });
-      void persisted.then(() => scheduleSync());
-      return persisted;
     },
     [persist, scheduleSync, t, userId],
   );
@@ -397,20 +391,21 @@ export function WorkoutLogger({
         if (cancelled) return;
         storeRef.current = store;
         if (!offlineShellMode) cacheCurrentOfflineRoute();
-        const workoutId = initialRef.current.id;
-        const stored = await store.readWorkout(workoutId);
-        const pending = stored ? await store.pendingWorkoutIds() : [];
+        const initial = initialRef.current;
+        // A cached route can predate a successful sync. Read and choose the
+        // document in one transaction so a late page cannot overwrite a queue.
+        const stored = await store.hydrateWorkout(initial, offlineShellMode || !navigator.onLine);
         if (cancelled || revisionRef.current > 0) return;
-
-        if (stored && pending.includes(workoutId)) {
-          workoutRef.current = stored;
-          setWorkout(stored);
-          void refreshSyncState();
-          void runSync();
+        if (!stored) {
+          navigateOffline({ replace: true });
           return;
         }
-        await store.writeWorkout(initialRef.current);
+        workoutRef.current = stored;
+        setWorkout(stored);
         void refreshSyncState();
+        if (navigator.onLine && (await store.pendingWorkoutIds()).includes(initial.id) && !cancelled) {
+          void runSync();
+        }
       })
       .catch(() => {
         setSyncError(t("logger.sync.storageUnavailable"));
@@ -428,8 +423,15 @@ export function WorkoutLogger({
 
   useEffect(() => {
     const syncNow = () => {
-      void refreshSyncState();
-      void runSync();
+      // Visibility and connectivity changes do not constitute a new edit.
+      // Never POST a clean document from cached page props.
+      const store = storeRef.current;
+      if (!store || !ready) return;
+      void persistQueueRef.current.then(async () => {
+        const pending = await store.pendingWorkoutIds();
+        if (pending.includes(workoutRef.current.id)) await runSync();
+        else await refreshSyncState();
+      }).catch(() => setSyncError(t("logger.sync.storageUnavailable")));
     };
     const onVisibility = () => {
       if (document.visibilityState === "visible") syncNow();
@@ -451,7 +453,7 @@ export function WorkoutLogger({
       }
       cancelRetry();
     };
-  }, [cancelRetry, runSync, refreshSyncState]);
+  }, [cancelRetry, ready, runSync, refreshSyncState, t]);
 
   const updateSet = useCallback(
     (setId: string, values: Partial<SetFormValues> & { set_type?: SetType }, toggle = false) => {
@@ -513,9 +515,9 @@ export function WorkoutLogger({
   }, [library]);
 
   const addExercises = useCallback(
-    (templateIds: string[]) => {
-      setPickerOpen(false);
+    async (templateIds: string[]) => {
       const current = workoutRef.current;
+      if (current.ended_at || finishGuard.current || swapping) return;
       const now = new Date();
       const existing = new Set(current.exercises.map((exercise) => exercise.template_id));
       const added: LoggedExercise[] = [];
@@ -553,9 +555,20 @@ export function WorkoutLogger({
             .catch(() => {});
         }
       }
-      if (added.length) void commit({ ...current, exercises: [...current.exercises, ...added] });
+      if (!added.length) return;
+      const next = picker?.replaceId
+        ? substituteExercise(current, picker.replaceId, added[0])
+        : { ...current, exercises: [...current.exercises, ...added] };
+      if (picker?.replaceId && next !== current) {
+        setSwapping(true);
+        await commit(next, true);
+        setSwapping(false);
+      } else if (next !== current) {
+        void commit(next);
+      }
+      setPicker(null);
     },
-    [commit, libraryById, offlineShellMode],
+    [commit, libraryById, offlineShellMode, picker, swapping],
   );
 
   const removeExercise = useCallback(
@@ -630,7 +643,8 @@ export function WorkoutLogger({
   const discard = useCallback(async () => {
     setDiscarding(true);
     setDiscardError(null);
-    if (!offlineShellMode && userId !== LOCAL_GUEST_OWNER) {
+    const queueDiscard = userId !== LOCAL_GUEST_OWNER && (offlineShellMode || !navigator.onLine);
+    if (!queueDiscard && userId !== LOCAL_GUEST_OWNER) {
       let result: { ok: true } | { error: string };
       try {
         result = await discardWorkoutAction(workoutRef.current.id);
@@ -650,15 +664,23 @@ export function WorkoutLogger({
       window.clearTimeout(debounceRef.current);
       debounceRef.current = null;
     }
-    const store = storeRef.current ?? (storePromiseRef.current ? await storePromiseRef.current : null);
-    if (store) {
-      await store.deleteWorkout(workoutRef.current.id).catch(() => {});
+    try {
+      await persistQueueRef.current;
+      const store = storeRef.current ?? await storePromiseRef.current;
+      if (!store) throw new Error("storage_unavailable");
+      if (queueDiscard) await store.queueDiscard(workoutRef.current.id);
+      else await store.deleteWorkout(workoutRef.current.id);
+    } catch {
+      setDiscardError(t("logger.sync.storageUnavailable"));
+      setDiscarding(false);
+      return;
     }
     if (offlineShellMode && onDiscardedLocally) {
       onDiscardedLocally(workoutRef.current.id);
       return;
     }
-    router.push("/workouts");
+    if (queueDiscard) navigateOffline({ replace: true });
+    else router.push("/workouts");
   }, [cancelRetry, offlineShellMode, onDiscardedLocally, router, t, userId]);
 
   const muscleNames = useMemo(
@@ -760,7 +782,7 @@ export function WorkoutLogger({
           >
             {t("logger.rest.setting", { value: rest === 0 ? t("logger.rest.off") : formatDuration(locale, rest) })}
           </button>
-          <details className="min-w-0 flex-1">
+          <details className="min-w-16 flex-1 open:order-last open:basis-full">
             <summary className="training-muted flex min-h-11 cursor-pointer items-center px-2 text-sm">
               {t("logger.exercise.notes")}
               {ex.notes ? " •" : ""}
@@ -774,6 +796,20 @@ export function WorkoutLogger({
               className="training-input mt-1 min-h-20 w-full rounded-xl p-3 text-base"
             />
           </details>
+          {canSubstitute(workout, ex) && (
+            <button
+              type="button"
+              disabled={!ready || finishing}
+              onClick={() => setPicker({ replaceId: ex.id })}
+              aria-label={t("workouts.swap.title", { title: ex.template.title })}
+              className="ml-auto flex min-h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-[var(--accent-text)] hover:bg-[var(--bg-surface-hover)] disabled:opacity-40"
+            >
+              <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M2 6h15l-4-4M18 14H3l4 4" />
+              </svg>
+              {t("workouts.swap.replace")}
+            </button>
+          )}
         </div>
         {ex.notes ? <p className="training-muted mt-2 whitespace-pre-wrap break-words text-sm">{ex.notes}</p> : null}
         <SetGridHeader exerciseType={exerciseType} />
@@ -941,7 +977,7 @@ export function WorkoutLogger({
           <button
             type="button"
             disabled={!ready}
-            onClick={() => setPickerOpen(true)}
+            onClick={() => setPicker({})}
             className="training-action min-h-12 w-full rounded-xl px-4 text-base font-bold disabled:opacity-40"
           >
             + {t("logger.exercise.add")}
@@ -974,14 +1010,16 @@ export function WorkoutLogger({
         />
       ) : null}
 
-      {pickerOpen ? (
+      {picker ? (
         <Modal
-          title={t("logger.exercise.add")}
-          onClose={() => setPickerOpen(false)}
+          title={replacing ? t("workouts.swap.title", { title: replacing.template.title }) : t("logger.exercise.add")}
+          onClose={() => { if (!swapping) setPicker(null); }}
           variant="training"
           panelClassName="training-picker-modal max-w-xl"
         >
           <WorkoutExercisePicker
+            replaceMuscle={replacing?.template.primary_muscle}
+            saving={swapping}
             exercises={library}
             muscles={muscles}
             equipment={equipment}
@@ -990,7 +1028,7 @@ export function WorkoutLogger({
             workouts={workouts}
             timeZone={timeZone}
             onAdd={addExercises}
-            onClose={() => setPickerOpen(false)}
+            onClose={() => { if (!swapping) setPicker(null); }}
           />
         </Modal>
       ) : null}

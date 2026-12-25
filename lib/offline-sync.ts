@@ -1,5 +1,6 @@
 import type { RoutineFolder, RoutineTree, WorkoutSet } from "@/schema/types";
 import type { LoggedWorkout, WorkoutSyncInput } from "@/lib/workout-sync";
+import type { WorkoutPlan } from "@/lib/workout-reuse";
 import type { RoutineFolderInput, RoutineInput } from "@/lib/routines";
 import {
   getOfflineStoreEpoch,
@@ -11,6 +12,7 @@ import {
   type OfflineStore,
   type PendingFolderEntry,
   type PendingRoutineEntry,
+  type PendingWorkoutDiscard,
 } from "@/lib/offline-store";
 
 export type OfflineSyncStatus =
@@ -272,18 +274,19 @@ async function sendOfflineBatch(store: OfflineStore, owner: string, startEpoch: 
 
   emitSyncSnapshot({ ...base, status: "syncing" });
 
-  const [pendingFolders, pendingRoutines, pendingWorkoutIds, catalog] = await Promise.all([
+  const [pendingFolders, pendingRoutines, pendingWorkouts, catalog] = await Promise.all([
     store.pendingFolders(),
     store.pendingRoutines(),
-    store.pendingWorkoutIds(),
+    store.pendingWorkouts(),
     store.readCatalog(),
   ]);
   const catalogSlugs = catalog ? new Set(catalog.exercises.map((e) => e.slug)) : undefined;
 
   const submitted: LoggedWorkout[] = [];
-  for (const id of pendingWorkoutIds) {
-    const doc = await store.readWorkout(id);
-    if (doc) submitted.push(doc);
+  const discards: PendingWorkoutDiscard[] = [];
+  for (const item of pendingWorkouts) {
+    if ("op" in item) discards.push(item);
+    else submitted.push(item);
   }
 
   if (stale()) return base;
@@ -306,6 +309,7 @@ async function sendOfflineBatch(store: OfflineStore, owner: string, startEpoch: 
           templateSlugs: entry.templateSlugs,
         })),
         workouts: submitted.map(doc => workoutToSyncPayload(doc, catalogSlugs)),
+        workoutDiscards: discards.map(item => item.id),
       }),
     });
   } catch {
@@ -346,6 +350,7 @@ async function sendOfflineBatch(store: OfflineStore, owner: string, startEpoch: 
     folders?: Result[];
     routines?: Result[];
     workouts?: Result[];
+    workoutDiscards?: Result[];
   } | null;
   if (stale()) return base;
   function confirmed<T extends { id: string }>(items: T[], results?: Result[]) {
@@ -354,11 +359,14 @@ async function sendOfflineBatch(store: OfflineStore, owner: string, startEpoch: 
     return items.filter(item => ids.has(item.id));
   }
   const workouts = confirmed(submitted, data?.workouts);
+  // A legacy server ignores the new field. Keep the discard pending until
+  // the server explicitly confirms this operation for this workout.
+  const confirmedDiscards = confirmed(discards, data?.workoutDiscards);
   const routines = confirmed(pendingRoutines, data?.routines);
   const folders = confirmed(pendingFolders, data?.folders);
-  const hadFailure = workouts.length !== pendingWorkoutIds.length ||
+  const hadFailure = workouts.length !== submitted.length || confirmedDiscards.length !== discards.length ||
     routines.length !== pendingRoutines.length || folders.length !== pendingFolders.length;
-  const flushedCount = await store.acknowledge({ workouts, routines, folders });
+  const flushedCount = await store.acknowledge({ workouts, discards: confirmedDiscards, routines, folders });
   if (stale()) return base;
   const finalSnap = await readOfflineSyncSnapshot(store);
   if (!hadFailure && finalSnap.pendingCount === 0) {
@@ -574,6 +582,7 @@ export async function saveRoutineOffline(
   ownerId: string,
   input: RoutineInput,
   catalog: OfflineCatalogSnapshot | undefined,
+  seed?: WorkoutPlan,
 ): Promise<RoutineTree> {
   const now = new Date();
   const id = input.id ?? crypto.randomUUID();
@@ -607,7 +616,9 @@ export async function saveRoutineOffline(
       const exId = crypto.randomUUID();
       const cat = exerciseMap.get(ex.template_id);
       const existingEx = existing?.exercises.find((e) => e.template_id === ex.template_id);
-      const slug = cat?.slug ?? existingEx?.template.slug ?? ex.template_id;
+      // An older or archived exercise may only exist in the cached history.
+      const template = cat ?? seed?.exercises.find((e) => e.template_id === ex.template_id)?.template;
+      const slug = template?.slug ?? existingEx?.template.slug ?? ex.template_id;
       templateSlugs[ex.template_id] = slug;
       return {
         id: exId,
@@ -622,10 +633,10 @@ export async function saveRoutineOffline(
         template: existingEx?.template ?? {
           id: ex.template_id,
           slug,
-          title: cat?.title ?? "Exercise",
+          title: template?.title ?? "Exercise",
           title_zh: null,
-          exercise_type: cat?.exercise_type ?? "weight_reps",
-          primary_muscle: cat?.primary_muscle ?? "other",
+          exercise_type: template?.exercise_type ?? "weight_reps",
+          primary_muscle: template?.primary_muscle ?? "other",
           secondary_muscles: cat?.secondary_muscles ?? [],
           equipment: cat?.equipment ?? "other",
           how_to: cat?.how_to ?? null,

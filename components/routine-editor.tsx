@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { DurationRecordDirection, ExerciseType, RoutineFolder, RoutineTree, SetType } from "@/schema/types";
 import type { LoggedWorkout } from "@/lib/workout-sync";
+import type { WorkoutPlan } from "@/lib/workout-reuse";
 import { SET_TYPES } from "@/schema/types";
 import { normaliseSupersetKeys } from "@/lib/supersets";
 import { saveRoutine } from "@/lib/routine-actions";
@@ -177,6 +178,7 @@ interface RoutineEditorProps {
   muscles: VocabularyEntry[];
   equipment: VocabularyEntry[];
   initial?: RoutineTree;
+  seed?: WorkoutPlan;
   folders?: RoutineFolder[];
   initialFolderId?: string | null;
   recentExerciseIds?: string[];
@@ -197,6 +199,7 @@ export function RoutineEditor({
   muscles,
   equipment,
   initial,
+  seed,
   folders = [],
   initialFolderId,
   recentExerciseIds = [],
@@ -208,13 +211,15 @@ export function RoutineEditor({
   const router = useRouter();
   const i18n = useI18n();
   const { locale, t } = i18n;
-  const [title, setTitle] = useState(initial?.title ?? "");
+  // A history seed has no routine identity. Saving it always creates a new routine.
+  const source = initial ?? seed;
+  const [title, setTitle] = useState(source?.title ?? "");
   const [folderId, setFolderId] = useState<string>(
     initial?.folder_id ?? initialFolderId ?? "",
   );
-  const [notes, setNotes] = useState(initial?.notes ?? "");
+  const [notes, setNotes] = useState(source?.notes ?? "");
   const [exercises, setExercises] = useState<ExerciseDraft[]>(() =>
-    (initial?.exercises ?? []).map((e) => ({
+    (source?.exercises ?? []).map((e) => ({
       id: crypto.randomUUID(),
       template_id: e.template_id,
       superset_key: e.superset_key,
@@ -257,7 +262,7 @@ export function RoutineEditor({
 
   const initialTemplateById = useMemo(() => {
     const byId: Record<string, { slug: string; title: string; primary_muscle: string; exercise_type: ExerciseType }> = {};
-    for (const e of initial?.exercises ?? []) {
+    for (const e of source?.exercises ?? []) {
       byId[e.template_id] = {
         slug: e.template.slug,
         title: e.template.title,
@@ -266,14 +271,14 @@ export function RoutineEditor({
       };
     }
     return byId;
-  }, [initial]);
+  }, [source]);
 
   const exerciseTypeById = useMemo(() => {
     const byId: Record<string, ExerciseType> = {};
-    for (const e of initial?.exercises ?? []) byId[e.template_id] = e.template.exercise_type;
+    for (const e of source?.exercises ?? []) byId[e.template_id] = e.template.exercise_type;
     for (const entry of library) byId[entry.id] = entry.exercise_type;
     return byId;
-  }, [library, initial]);
+  }, [library, source]);
 
   const pickerExercises = useMemo(
     () =>
@@ -469,6 +474,11 @@ export function RoutineEditor({
   }
 
   async function onSave() {
+    if (seed && (exercises.some((ex) => ex.sets.length > 50 || ex.notes.trim().length > 500) ||
+      exercises.length > 100 || title.trim().length > 120 || notes.trim().length > 2000)) {
+      setError(t("workouts.reuse.routineLimit"));
+      return;
+    }
     if (title.trim() === "") {
       setError(t("routines.editor.nameRequired"));
       return;
@@ -868,10 +878,10 @@ export function RoutineEditor({
             </button>
 
             <div className="flex flex-wrap items-center gap-3">
-              {onCancel ? (
+              {onCancel || seed ? (
                 <button
                   type="button"
-                  onClick={onCancel}
+                  onClick={onCancel ?? (() => router.back())}
                   disabled={saving}
                   className="min-h-12 rounded-xl border border-[var(--border-subtle)] px-4 text-sm font-semibold hover:bg-[var(--bg-surface-hover)]"
                 >

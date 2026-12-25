@@ -1,6 +1,8 @@
 # forte native hosted shells
 
-The 1.2.3 build 7 candidate defaults to https://forte.lewsherz.org. Android uses WebView and iPhone and iPad use WKWebView. Both include the offline training shell. The web server and database run separately.
+Android 1.3.0 build 8 targets https://forte.lewsherz.org. The Android candidate keeps the original application ID and release certificate. iOS version metadata remains at 1.2.3 build 7. Android uses WebView and iPhone and iPad use WKWebView. Both include the offline training shell. The web server and database run separately.
+
+The hosted service must acknowledge `workoutDiscards` for signed-in offline discards to finish syncing. An older server leaves them pending. See [offline logging and verification](../docs/offline-logging.md#v130-local-implementation-and-regression-checks).
 
 ## Hong Kong transition
 

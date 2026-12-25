@@ -293,14 +293,15 @@ async function fetchWithShortTimeout(request, timeoutMs) {
 async function respondToNavigation(request, url) {
   const isPrivateWorkout = isPrivateWorkoutPath(url.pathname);
   const fallback = async () => {
+    // Cached workout HTML describes the session when it opened. The shell
+    // reads the current IndexedDB document, including edits already synced.
+    const shellUrl = new URL(OFFLINE_APP_PATH, self.location.origin).href;
+    const cachedShell = await caches.match(shellUrl, { cacheName: STATIC_CACHE_NAME });
+    if (cachedShell) return cachedShell;
     if (isPrivateWorkout) {
       const cached = await caches.match(request, { cacheName: PRIVATE_CACHE_NAME });
       if (cached) return cached;
     }
-    const shellUrl = new URL(OFFLINE_APP_PATH, self.location.origin).href;
-    const cachedShell = await caches.match(shellUrl, { cacheName: STATIC_CACHE_NAME });
-    if (cachedShell) return cachedShell;
-
     return new Response(OFFLINE_HTML, {
       status: 200,
       headers: { "Content-Type": "text/html; charset=utf-8" },

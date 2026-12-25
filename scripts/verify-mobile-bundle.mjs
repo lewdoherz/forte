@@ -47,6 +47,66 @@ async function checkGuestRoutine(page) {
   await page.getByText("Ready when you are.", { exact: true }).waitFor();
 }
 
+async function checkGuestReuse(page) {
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const text = (value) => page.getByText(value, { exact: true }).first();
+  const reps = page.getByLabel("Reps", { exact: true });
+  const weight = page.getByLabel("kg", { exact: true });
+  const replace = async (from, to) => {
+    await button("Replace " + from).click();
+    await page.getByRole("searchbox").fill(to);
+    await text(to).click();
+    await button("Replace").click();
+    await page.getByRole("heading", { name: to, exact: true }).waitFor();
+  };
+  await text("Workout history").click();
+  await text("Forte QA routine").click();
+  await button("Save as routine").click();
+  assert.equal(await reps.inputValue(), "11");
+  await button("Cancel").click();
+  await button("Save as routine").click();
+  await page.locator("input:visible").first().fill("Independent copy");
+  await reps.fill("8");
+  await button("Create routine").click();
+  await text("Independent copy").waitFor();
+  await page.reload();
+  await text("All routines").click();
+  await text("Forte QA routine").waitFor();
+  await text("Independent copy").waitFor();
+  await page.reload();
+  await text("Workout history").click();
+  await text("Forte QA routine").click();
+  await button("Repeat workout").click();
+  await button("Replace 21s Bicep Curl").waitFor();
+  assert.equal(await weight.inputValue(), "");
+  assert.equal(await weight.getAttribute("placeholder"), "12");
+  assert.equal(await reps.inputValue(), "");
+  assert.equal(await reps.getAttribute("placeholder"), "11");
+  await button("Replace 21s Bicep Curl").click();
+  await button("Cancel").click();
+  await replace("21s Bicep Curl", "Bicep Curl (Cable)");
+  assert.equal(await weight.getAttribute("placeholder"), "—");
+  await page.getByText(/Add set$/).first().click();
+  await reps.first().fill("7");
+  await replace("Bicep Curl (Cable)", "Bicep Curl (Dumbbell)");
+  await page.reload();
+  await page.getByText(/Resume workout/i).first().click();
+  await text("Bicep Curl (Dumbbell)").waitFor();
+  await text("Bicep Curl (Cable)").waitFor();
+  assert.equal(await reps.count(), 2);
+  assert.equal(await reps.first().inputValue(), "7");
+  assert.equal(await reps.last().inputValue(), "");
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await button("Discard workout").click();
+  await button("Discard workout").last().click();
+  await page.getByText(/Start empty workout/i).first().waitFor();
+  await page.reload();
+  await text("Workout history").click();
+  await page.getByText(/132 kg/).first().waitFor();
+  assert.equal(await text("Forte QA routine").isVisible(), true);
+  await page.reload();
+}
+
 async function verify(platform, colorScheme) {
   const context = await browser.newContext({
     baseURL,
@@ -107,6 +167,8 @@ async function verify(platform, colorScheme) {
     assert.deepEqual(layout, { theme: colorScheme, overflow: false, loaded: true });
     await checkGuestRoutine(page);
     console.log("PASS", platform, "guest routine, edit, set targets, local finish and history");
+    await checkGuestReuse(page);
+    console.log("PASS", platform, "offline routine copy, repeat, full and partial swaps, restart and intact history");
     await page.getByText(/Start empty workout/i).first().click();
     await page.getByText(/Add exercise$/i).first().click();
     const exercise = page.getByText("21s Bicep Curl", { exact: true }).first();

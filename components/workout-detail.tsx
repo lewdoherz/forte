@@ -3,6 +3,7 @@ import type { SetType, WorkoutTree } from "@/schema/types";
 import { ExerciseThumbnail } from "@/components/exercise-media";
 import type { VocabularyEntry } from "@/components/exercise-filter-form";
 import { WorkoutSummary } from "@/components/workout-summary";
+import { WorkoutReuseActions } from "@/components/workout-reuse-actions";
 import { formatDuration, formatDateTime, formatNumber } from "@/lib/i18n/format";
 import { getI18n } from "@/lib/i18n/server";
 import type { MessageKey } from "@/lib/i18n";
@@ -153,6 +154,12 @@ export async function WorkoutDetail({
           </div>
         ) : null}
       </dl>
+
+      {exercises.length > 0 && (
+        <div className="mt-4">
+          <WorkoutReuseActions workout={workout} />
+        </div>
+      )}
 
       {workout.notes ? (
         <section aria-labelledby="workout-notes" className="training-panel mt-4 rounded-2xl p-4 sm:p-5">

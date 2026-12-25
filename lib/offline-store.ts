@@ -108,16 +108,28 @@ export interface PendingFolderEntry {
   updatedAt: string;
 }
 
+export interface PendingWorkoutDiscard {
+  id: string;
+  op: "discard";
+}
+
+type PendingWorkout = LoggedWorkout | PendingWorkoutDiscard;
+
 export interface OfflineStore {
   ownerId(): Promise<string | null>;
   readWorkout(workoutId: string): Promise<LoggedWorkout | undefined>;
   listWorkouts(): Promise<LoggedWorkout[]>;
-  writeWorkout(workout: LoggedWorkout): Promise<void>;
+  hydrateWorkout(workout: LoggedWorkout, preferStored: boolean): Promise<LoggedWorkout | null>;
+  queueDiscard(id: string): Promise<void>;
+  pendingWorkouts(): Promise<PendingWorkout[]>;
   deleteWorkout(workoutId: string): Promise<void>;
   markPending(workoutId: string): Promise<void>;
   queueWorkout(workout: LoggedWorkout): Promise<void>;
+  /** Return an existing active workout instead of starting two repeats in separate tabs. */
+  queueRepeat(workout: LoggedWorkout): Promise<LoggedWorkout>;
   acknowledge(batch: {
     workouts: LoggedWorkout[];
+    discards?: PendingWorkoutDiscard[];
     routines: PendingRoutineEntry[];
     folders: PendingFolderEntry[];
   }): Promise<number>;
@@ -329,11 +341,27 @@ async function vaultMayExist(userId: string): Promise<boolean> {
 
 interface PendingBundle {
   ownerId: string | null;
-  workouts: LoggedWorkout[];
+  workouts: PendingWorkout[];
   routines: RoutineTree[];
   pendingRoutines: PendingRoutineEntry[];
   folders: RoutineFolder[];
   pendingFolders: PendingFolderEntry[];
+}
+
+// The original queue stores the workout ID as both key and value. A discard
+// keeps the key (so bootstrap skips it) and replaces the value with an intent.
+async function readPendingWorkouts(tx: IDBTransaction): Promise<PendingWorkout[]> {
+  const entries = await fromRequest<(string | PendingWorkoutDiscard)[]>(tx.objectStore(PENDING).getAll());
+  const workouts: PendingWorkout[] = [];
+  for (const entry of entries) {
+    if (typeof entry !== "string") {
+      workouts.push(entry);
+      continue;
+    }
+    const doc = await fromRequest<LoggedWorkout | undefined>(tx.objectStore(WORKOUTS).get(entry));
+    if (doc) workouts.push(doc);
+  }
+  return workouts;
 }
 
 async function readPendingBundleFromActive(db: IDBDatabase): Promise<PendingBundle> {
@@ -344,14 +372,7 @@ async function readPendingBundleFromActive(db: IDBDatabase): Promise<PendingBund
     async (tx) => {
       const owner =
         (await fromRequest<string | undefined>(tx.objectStore(META).get(OWNER_KEY))) ?? null;
-      const pendingWorkoutKeys = (await fromRequest(tx.objectStore(PENDING).getAllKeys())).map(
-        String,
-      );
-      const workouts: LoggedWorkout[] = [];
-      for (const id of pendingWorkoutKeys) {
-        const doc = await fromRequest<LoggedWorkout | undefined>(tx.objectStore(WORKOUTS).get(id));
-        if (doc) workouts.push(doc);
-      }
+      const workouts = await readPendingWorkouts(tx);
       const pendingRoutines = await fromRequest<PendingRoutineEntry[]>(
         tx.objectStore(PENDING_ROUTINES).getAll(),
       );
@@ -434,7 +455,7 @@ async function restorePendingFromVault(activeDb: IDBDatabase, userId: string): P
   if (!(await vaultMayExist(userId))) return;
 
   const vaultDb = await openVaultDatabase(userId);
-  let vaultedWorkouts: LoggedWorkout[] = [];
+  let vaultedWorkouts: PendingWorkout[] = [];
   let vaultedRoutines: RoutineTree[] = [];
   let vaultedPendingRoutines: PendingRoutineEntry[] = [];
   let vaultedFolders: RoutineFolder[] = [];
@@ -443,7 +464,7 @@ async function restorePendingFromVault(activeDb: IDBDatabase, userId: string): P
   try {
     const readResult = await transact(vaultDb, VAULT_STORE_NAMES, "readonly", async (tx) => {
       const owner = await fromRequest<string | undefined>(tx.objectStore(META).get(OWNER_KEY));
-      const workouts = await fromRequest<LoggedWorkout[]>(tx.objectStore(WORKOUTS).getAll());
+      const workouts = await fromRequest<PendingWorkout[]>(tx.objectStore(WORKOUTS).getAll());
       const routines = await fromRequest<RoutineTree[]>(tx.objectStore(ROUTINES).getAll());
       const pendingRoutines = await fromRequest<PendingRoutineEntry[]>(
         tx.objectStore(PENDING_ROUTINES).getAll(),
@@ -478,10 +499,15 @@ async function restorePendingFromVault(activeDb: IDBDatabase, userId: string): P
         const wStore = tx.objectStore(WORKOUTS);
         const pStore = tx.objectStore(PENDING);
         for (const workout of vaultedWorkouts) {
-          const alreadyPending = await fromRequest<string | undefined>(pStore.get(workout.id));
+          const alreadyPending = await fromRequest(pStore.get(workout.id));
           if (!alreadyPending) {
-            await fromRequest(pStore.put(workout.id, workout.id));
-            await fromRequest(wStore.put(workout, workout.id));
+            if ("op" in workout) {
+              await fromRequest(pStore.put(workout, workout.id));
+              await fromRequest(wStore.delete(workout.id));
+            } else {
+              await fromRequest(pStore.put(workout.id, workout.id));
+              await fromRequest(wStore.put(workout, workout.id));
+            }
           }
         }
         const fStore = tx.objectStore(FOLDERS);
@@ -586,8 +612,28 @@ function createStore(db: IDBDatabase, expectedOwner?: string): OfflineStore {
         );
       }),
 
-    writeWorkout: (workout) =>
-      write([WORKOUTS], (tx) => fromRequest(tx.objectStore(WORKOUTS).put(workout, workout.id))),
+    hydrateWorkout: (workout, preferStored) =>
+      access([WORKOUTS, PENDING], "readwrite", async (tx) => {
+        const target = tx.objectStore(WORKOUTS);
+        const pending = await fromRequest(tx.objectStore(PENDING).get(workout.id));
+        if (pending?.op === "discard") return null;
+        const stored = await fromRequest<LoggedWorkout | undefined>(target.get(workout.id));
+        if (stored && (pending || preferStored || stored.ended_at)) return stored;
+        await fromRequest(target.put(workout, workout.id));
+        await advance(tx);
+        return workout;
+      }),
+
+    pendingWorkouts: () => read([WORKOUTS, PENDING], readPendingWorkouts),
+
+    queueDiscard: (id) =>
+      write([WORKOUTS, PENDING], async (tx) => {
+        const target = tx.objectStore(WORKOUTS);
+        const stored = await fromRequest<LoggedWorkout | undefined>(target.get(id));
+        if (stored?.ended_at) throw new Error("already_finished");
+        await fromRequest(target.delete(id));
+        await fromRequest(tx.objectStore(PENDING).put({ id, op: "discard" } satisfies PendingWorkoutDiscard, id));
+      }),
 
     deleteWorkout: (workoutId) =>
       write([WORKOUTS, PENDING], async (tx) => {
@@ -595,15 +641,29 @@ function createStore(db: IDBDatabase, expectedOwner?: string): OfflineStore {
         await fromRequest(tx.objectStore(PENDING).delete(workoutId));
       }),
 
+    queueRepeat: (workout) =>
+      access([WORKOUTS, PENDING], "readwrite", async (tx) => {
+        const workouts = tx.objectStore(WORKOUTS);
+        const items = await fromRequest<LoggedWorkout[]>(workouts.getAll());
+        const active = items.find((item) => item.owner_id === workout.owner_id && item.ended_at === null);
+        if (active) return active;
+        await fromRequest(workouts.add(workout, workout.id));
+        await fromRequest(tx.objectStore(PENDING).add(workout.id, workout.id));
+        await advance(tx);
+        return workout;
+      }),
+
     queueWorkout: (workout) =>
       write([WORKOUTS, PENDING], async (tx) => {
+        const current = await fromRequest(tx.objectStore(PENDING).get(workout.id));
+        if (current?.op === "discard") throw new Error("workout_discarded");
         await fromRequest(tx.objectStore(WORKOUTS).put(workout, workout.id));
         await fromRequest(tx.objectStore(PENDING).put(workout.id, workout.id));
       }),
 
     // An HTTP acknowledgement covers the submitted snapshot, never a later
     // local edit. Compare and remove in one transaction, including for deletes.
-    acknowledge: ({ workouts, routines, folders }) =>
+    acknowledge: ({ workouts, discards = [], routines, folders }) =>
       access([WORKOUTS, PENDING, PENDING_ROUTINES, PENDING_FOLDERS], "readwrite", async (tx) => {
         let count = 0;
         async function clearIfUnchanged(items: { id: string }[], source: string, pending: string) {
@@ -616,6 +676,7 @@ function createStore(db: IDBDatabase, expectedOwner?: string): OfflineStore {
           }
         }
         await clearIfUnchanged(workouts, WORKOUTS, PENDING);
+        await clearIfUnchanged(discards, PENDING, PENDING);
         await clearIfUnchanged(routines, PENDING_ROUTINES, PENDING_ROUTINES);
         await clearIfUnchanged(folders, PENDING_FOLDERS, PENDING_FOLDERS);
         if (count) await advance(tx);
@@ -817,6 +878,16 @@ export async function readActivePendingCount(): Promise<number> {
   } catch {
     return 0;
   }
+}
+
+// Offline transitions need a document navigation. The service worker serves
+// the cached shell for navigation requests and never caches Next RSC requests.
+export function navigateOffline(options: { resume?: string; fromWorkout?: string; replace?: boolean } = {}) {
+  const url = new URL(options.fromWorkout ? "/routines/new" : "/offline-app", window.location.origin);
+  if (options.fromWorkout) url.searchParams.set("fromWorkout", options.fromWorkout);
+  if (options.resume) url.searchParams.set("resume", options.resume);
+  if (options.replace) window.location.replace(url.href);
+  else window.location.assign(url.href);
 }
 
 export function cacheCurrentOfflineRoute(): void {

@@ -7,6 +7,10 @@ import type {
   WorkoutSet,
 } from "@/schema/types";
 
+/** Limits for documents created on device and accepted by the server. */
+export const MAX_SYNC_SETS = 300;
+export const MAX_SYNC_EXERCISES = 100;
+
 /**
  * One set as the client believes it is, sent to reconcile a workout it owns.
  *

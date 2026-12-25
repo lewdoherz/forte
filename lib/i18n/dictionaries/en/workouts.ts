@@ -6,6 +6,17 @@
  * the form with Intl.PluralRules for the active locale.
  */
 export const workouts = {
+  "workouts.reuse.repeat": "Repeat workout",
+  "workouts.reuse.save": "Save as routine",
+  "workouts.reuse.hint": "Only completed sets carry over. Previous results are suggestions.",
+  "workouts.reuse.resume": "Resume workout",
+  "workouts.reuse.active": "You already have a workout in progress. Finish it before starting another.",
+  "workouts.reuse.error": "Couldn’t reuse this workout. Check your account and connection, then try again.",
+  "workouts.reuse.routineLimit": "Use up to 100 exercises, 50 sets each, 120 characters for the title, 500 for exercise notes and 2,000 for routine notes.",
+  "workouts.swap.title": "Replace {title}",
+  "workouts.swap.replace": "Replace",
+  "workouts.swap.hint": "Only untouched sets move. Completed and edited sets stay here.",
+
   /* The history list, its filter and its cursors. */
   "workouts.startEmpty": "Start empty workout",
   "workouts.list.active": "Active",

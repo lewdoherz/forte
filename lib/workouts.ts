@@ -6,8 +6,11 @@ import {
   planSetReconciliation,
   sameClientValues,
   sameExerciseValues,
+  MAX_SYNC_EXERCISES,
+  MAX_SYNC_SETS,
   type WorkoutSyncInput,
 } from "./workout-sync";
+import { repeatWorkoutDraft } from "./workout-reuse";
 import { SET_TYPES, type WorkoutSet, type WorkoutTree } from "@/schema/types";
 import { pickNullableText, pickText } from "./i18n/content";
 import { getLocaleSafe } from "./i18n/server";
@@ -36,7 +39,7 @@ function rpeStringFor(t: Translate) {
 }
 
 /** Shared guard for ids that reach SQL as a `::uuid` cast. */
-const uuidSchema = z.string().uuid();
+export const uuidSchema = z.string().uuid();
 
 export const workoutSetInputSchema = z.object({
   reps: z.number().int().min(0).nullish(),
@@ -52,14 +55,7 @@ export const finishWorkoutInputSchema = z.object({ workoutId: z.string().uuid() 
 /** What `logSet` accepts: a completed set's actual values, keyed by set id. */
 export type LogSetInput = z.infer<typeof logSetInputSchema>;
 
-/**
- * How many sets one sync document may carry. A logged workout is a few tens of
- * sets; the cap keeps an attacker-controlled array from being unbounded.
- */
-export const MAX_SYNC_SETS = 300;
-
-/** Same bound for exercises, which number far fewer than sets in practice. */
-export const MAX_SYNC_EXERCISES = 100;
+export { MAX_SYNC_SETS, MAX_SYNC_EXERCISES };
 
 /**
  * The reconciliation action's payload, with the issues worded by `t`. Entirely
@@ -343,6 +339,33 @@ export async function getWorkoutTree(
       sets: setsByExercise.get(e.id) ?? [],
     })),
   };
+}
+
+/** Start from the owner's saved history, never from a client-supplied snapshot. */
+export async function repeatCompletedWorkout(db: Kysely<Database>, userId: string, sourceId: string) {
+  return db.transaction().execute(async (trx) => {
+    // Serialize simultaneous repeats, even when the sources differ.
+    await trx.selectFrom("app_user").select("id").where("id", "=", userId).forUpdate().executeTakeFirstOrThrow();
+    const source = await getWorkoutTree(trx, sourceId, userId);
+    const draft = source && repeatWorkoutDraft(source, userId);
+    if (!draft) return null;
+    const active = await getActiveWorkout(trx, userId);
+    if (active) return { id: active.id, active: true };
+
+    const { exercises, ...workout } = draft;
+    await trx.insertInto("workout").values(workout).execute();
+    await trx.insertInto("workout_exercise").values(exercises.map((exercise) => ({
+      id: exercise.id,
+      workout_id: workout.id,
+      template_id: exercise.template_id,
+      position: exercise.position,
+      superset_key: exercise.superset_key,
+      rest_seconds: exercise.rest_seconds,
+      notes: exercise.notes,
+    }))).execute();
+    await trx.insertInto("workout_set").values(exercises.flatMap((exercise) => exercise.sets)).execute();
+    return { id: draft.id, active: false };
+  });
 }
 
 /** Returns the owner + completion state of the workout a set belongs to. */

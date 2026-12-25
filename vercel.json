@@ -2,7 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "candidate/v1.2.3": false
+      "candidate/v1.2.3": false,
+      "candidate/v1.3.0": false
     }
   },
   "buildCommand": "bun run db:migrate && bun run build"

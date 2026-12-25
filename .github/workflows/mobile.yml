@@ -69,8 +69,8 @@ jobs:
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
   ios:
-    # The Android-only candidate must not run the iOS simulator install.
-    if: github.ref != 'refs/heads/candidate/v1.2.3'
+    # Android-only candidates must skip the iOS simulator install.
+    if: github.ref != 'refs/heads/candidate/v1.2.3' && github.ref != 'refs/heads/candidate/v1.3.0'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

@@ -282,8 +282,8 @@ await dispatchMessage({ type: "cache-private-route", url: PRIVATE_WORKOUT_URL })
 offline = true;
 const warmedWorkout = await dispatchFetch(request(PRIVATE_WORKOUT_URL, "navigate"));
 check(
-  "a client-side logger transition can warm its exact route",
-  (await warmedWorkout.response?.text()) === `network:/workouts/${WORKOUT_ID}`,
+  "an offline reload prefers the current IndexedDB shell over an older private workout snapshot",
+  (await warmedWorkout.response?.text())?.includes("offline-shell") === true,
 );
 offline = false;
 

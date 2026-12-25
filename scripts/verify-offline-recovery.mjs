@@ -61,6 +61,7 @@ try {
       const ok = ({ id }) => ({ id, ok: true });
       return Response.json({
         folders: body.folders.map(ok), routines: body.routines.map(ok),
+        workoutDiscards: mode === "legacy" ? undefined : body.workoutDiscards.map(id => ({ id, ok: true })),
         workouts: body.workouts.map(({ sync: item }) => mode === "partial"
           ? { id: item.workoutId, ok: false, code: "permanent", error: "test failure" }
           : { id: item.workoutId, ok: true }),
@@ -135,6 +136,40 @@ try {
     check((await returned.readWorkout("session")).exercises[0].sets[0].reps === 15,
       "old bootstrap cannot revert an already acknowledged edit");
 
+    const newest = await returned.hydrateWorkout(workout(1), true);
+    check(newest.exercises[0].sets[0].reps === 15 && !await count(returned),
+      "cached workout HTML cannot roll back a clean synchronized set");
+    await returned.queueWorkout(workout(16));
+    const queued = await returned.hydrateWorkout(workout(1), false);
+    check(queued.exercises[0].sets[0].reps === 16, "a pending edit outranks even an online page");
+    delayResponse();
+    const inFlight = flush(returned);
+    await entered.promise;
+    await returned.queueDiscard("session");
+    gate.resolve();
+    await inFlight;
+    check(await count(returned) === 1 && !await returned.readWorkout("session"),
+      "an upload acknowledgement cannot clear a newer discard");
+    const revision = await returned.revision();
+    await returned.mergeBootstrap(revision, { catalog: { exercises: [] }, workouts: [workout(16)], routines: [], folders: [] });
+    check(!await returned.hydrateWorkout(workout(16), false) && !(await returned.listWorkouts()).length,
+      "bootstrap and stale page props cannot resurrect a discarded workout");
+    for (const failure of ["legacy", "expired", "network"]) {
+      mode = failure;
+      await flush(returned);
+      check(await count(returned) === 1 && calls.at(-1).body.workouts.length === 0 &&
+        calls.at(-1).body.workoutDiscards[0] === "session", failure + " preserves only the discard intent");
+    }
+    const owner = await returned.ownerId();
+    const isolated = await db.openOfflineStore("isolated");
+    check(!await count(isolated), "a pending discard never crosses accounts");
+    const restored = await db.openOfflineStore(owner);
+    check(await count(restored) === 1 && !await restored.readWorkout("session"), "discard survives the account vault");
+    mode = "ok";
+    await flush(restored);
+    check(!await count(restored) && calls.at(-1).body.workoutDiscards[0] === "session",
+      "only an explicit discard acknowledgement drains the pending intent");
+
     const guest = await db.openOfflineStore(db.LOCAL_GUEST_OWNER);
     await edit(guest, 13);
     const before = calls.length;
@@ -198,6 +233,28 @@ try {
   })));
   results.push([tabs[0].sent === 1 && tabs[1].sent === 0 && tabs.every(tab => tab.pending === 0),
     "two tabs finish the same queue with a single POST"]);
+  const repeats = await Promise.all([page, second].map(tab => tab.evaluate(async () => {
+    const session = await window.store.queueRepeat({
+      id: crypto.randomUUID(), owner_id: "same-owner", title: "Repeat",
+      started_at: new Date(), ended_at: null, exercises: [],
+    });
+    return session.id;
+  })));
+  const pending = await page.evaluate(() => window.store.pendingWorkoutIds());
+  results.push([repeats[0] === repeats[1] && pending.length === 1 && pending[0] === repeats[0],
+    "two tabs racing to repeat a workout queue a single new session"]);
+  const archived = await page.evaluate(async () => {
+    const template = { id: "stairs", slug: "stairs-history", title: "Stairs", exercise_type: "floors_duration" };
+    const seed = { title: "Old session", exercises: [{
+      template_id: template.id, template, sets: [{ set_type: "normal", duration_seconds: 90, metrics: { floors: 8 } }],
+    }] };
+    const saved = await window.fixture.sync.saveRoutineOffline(window.store, "same-owner", seed, undefined, seed);
+    const [entry] = await window.store.pendingRoutines();
+    const item = (await window.store.readRoutine(saved.id)).exercises[0];
+    return item.template.exercise_type === template.exercise_type && item.template.title === template.title &&
+      item.sets[0].metrics.floors === 8 && entry.templateSlugs[template.id] === template.slug;
+  });
+  results.push([archived, "history supplies the original exercise and typed targets without a matching catalog entry"]);
   for (const [ok, name] of results) console.log(ok ? "PASS" : "FAIL", name);
   if (results.some(([ok]) => !ok)) process.exitCode = 1;
 } finally {

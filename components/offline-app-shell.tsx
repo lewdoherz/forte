@@ -55,8 +55,12 @@ import { ExerciseThumbnail } from "@/components/exercise-media";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { RoutineEditor } from "@/components/routine-editor";
 import { WorkoutLogger } from "@/components/workout-logger";
+import { WorkoutReuseActions } from "@/components/workout-reuse-actions";
+import { planFromWorkout, repeatWorkoutDraft, type WorkoutPlan } from "@/lib/workout-reuse";
 
 type PrimaryTab = "home" | "workout" | "profile";
+
+type RecapScreen = { kind: "recap"; workoutId: string; backTo: PrimaryTab | "history" };
 
 type AppScreen =
   | { kind: "tab"; tab: PrimaryTab }
@@ -66,8 +70,19 @@ type AppScreen =
   | { kind: "settings" }
   | { kind: "exerciseDetail"; exerciseId: string; initialTab?: "how-to" | "statistics" | "history"; backTo: PrimaryTab | "exercises" | "progress" | "recap"; backWorkoutId?: string }
   | { kind: "logger"; workout: LoggedWorkout }
-  | { kind: "routineEditor"; routine?: RoutineTree; initialFolderId?: string | null }
-  | { kind: "recap"; workoutId: string; backTo: PrimaryTab | "history" };
+  | { kind: "routineEditor"; routine?: RoutineTree; initialFolderId?: string | null; seed?: WorkoutPlan; returnTo?: RecapScreen }
+  | RecapScreen;
+
+// A service-worker fallback runs at the original hosted URL. Once a
+// one-off action finishes, reloading must not reopen a deleted session or
+// recreate a prefilled editor, even if the network is available again.
+function clearOfflineActionPath() {
+  const { pathname, search } = window.location;
+  if (pathname.startsWith("/workouts/") || pathname === "/routines/new" ||
+      (pathname === "/offline-app" && new URLSearchParams(search).has("resume"))) {
+    window.history.replaceState(window.history.state, "", "/offline-app");
+  }
+}
 
 function initialScreenFromPath(): AppScreen {
   if (typeof window === "undefined") return { kind: "tab", tab: "home" };
@@ -215,9 +230,20 @@ export function OfflineAppShell() {
 
         // Deep link directly into a specific workout or exercise if launched on that URL.
         const path = window.location.pathname;
+        const query = new URLSearchParams(window.location.search);
+        if (path === "/routines/new" && query.has("fromWorkout")) {
+          const source = wList.find(w => w.id === query.get("fromWorkout") && w.owner_id === targetOwner);
+          const seed = source && planFromWorkout(source);
+          if (source && seed) {
+            setScreen({ kind: "routineEditor", seed, returnTo: { kind: "recap", workoutId: source.id, backTo: "history" } });
+            setLoading(false);
+            return;
+          }
+        }
         const workoutMatch = /^\/workouts\/([0-9a-f-]{36})$/i.exec(path);
-        if (workoutMatch) {
-          const found = wList.find((w) => w.id === workoutMatch[1]);
+        const workoutId = workoutMatch?.[1] ?? (path === "/offline-app" ? query.get("resume") : null);
+        if (workoutId) {
+          const found = wList.find((w) => w.id === workoutId && w.owner_id === targetOwner);
           if (found) {
             setScreen(
               found.ended_at === null
@@ -514,7 +540,9 @@ export function OfflineAppShell() {
             });
           }}
           onDiscardedLocally={() => {
+            clearOfflineActionPath();
             void reloadLocalState(store, ownerId).then(() => {
+              if (navigator.onLine && ownerId !== LOCAL_GUEST_OWNER) void attemptSync(store, ownerId);
               setScreen({ kind: "tab", tab: "workout" });
             });
           }}
@@ -822,14 +850,19 @@ export function OfflineAppShell() {
               muscles={muscles}
               equipment={equipment}
               initial={screen.routine}
+              seed={screen.seed}
               folders={folders}
               initialFolderId={screen.initialFolderId}
               recentExerciseIds={recentExerciseIds}
               workouts={completedWorkouts}
               timeZone={timeZone}
-              onCancel={() => setScreen({ kind: "tab", tab: "workout" })}
+              onCancel={() => {
+                if (screen.seed) clearOfflineActionPath();
+                setScreen(screen.returnTo ?? { kind: "tab", tab: "workout" });
+              }}
               onSaveOverride={async (input) => {
-                const saved = await saveRoutineOffline(store, ownerId, input, catalog);
+                const saved = await saveRoutineOffline(store, ownerId, input, catalog, screen.seed);
+                if (screen.seed) clearOfflineActionPath();
                 await reloadLocalState(store, ownerId);
                 if (navigator.onLine && !isGuest) {
                   void attemptSync(store, ownerId);
@@ -856,9 +889,25 @@ export function OfflineAppShell() {
                 </div>
               );
             }
+            const plan = planFromWorkout(workout);
             return (
               <OfflineWorkoutDetail
                 workout={workout}
+                actions={plan && <WorkoutReuseActions key={workout.id} workout={workout} offline={{
+                  repeat: async () => {
+                    const draft = repeatWorkoutDraft(workout, ownerId);
+                    if (!draft) return null;
+                    const result = await store.queueRepeat(draft);
+                    await reloadLocalState(store, ownerId);
+                    if (result.id === draft.id) setScreen({ kind: "logger", workout: result });
+                    return { id: result.id, active: result.id !== draft.id };
+                  },
+                  resume: (id) => {
+                    const current = workouts.find((item) => item.id === id && !item.ended_at);
+                    if (current) setScreen({ kind: "logger", workout: current });
+                  },
+                  createRoutine: () => setScreen({ kind: "routineEditor", seed: plan, returnTo: screen }),
+                }} />}
                 pending={isGuest || pendingWorkoutSet.has(workout.id)}
                 isGuest={isGuest}
                 earnedRecords={dashboard.earnedByWorkoutId.get(workout.id) ?? []}
@@ -1866,6 +1915,7 @@ export function OfflineAppShell() {
 
 function OfflineWorkoutDetail({
   workout,
+  actions,
   pending,
   isGuest,
   earnedRecords,
@@ -1874,6 +1924,7 @@ function OfflineWorkoutDetail({
   onOpenExercise,
 }: {
   workout: LoggedWorkout;
+  actions: React.ReactNode;
   pending: boolean;
   isGuest: boolean;
   earnedRecords: LocalEarnedRecord[];
@@ -1951,6 +2002,8 @@ function OfflineWorkoutDetail({
           </dd>
         </div>
       </dl>
+
+      {actions}
 
       {workout.notes ? (
         <div className="training-panel rounded-2xl p-4">

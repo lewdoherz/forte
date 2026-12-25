@@ -22,6 +22,8 @@ export function WorkoutExercisePicker({
   muscles,
   equipment,
   excludeIds,
+  replaceMuscle,
+  saving = false,
   recentIds = [],
   workouts = [],
   timeZone = "UTC",
@@ -32,6 +34,8 @@ export function WorkoutExercisePicker({
   muscles: VocabularyEntry[];
   equipment: VocabularyEntry[];
   excludeIds: Set<string>;
+  replaceMuscle?: string;
+  saving?: boolean;
   recentIds?: string[];
   workouts?: LoggedWorkout[];
   timeZone?: string;
@@ -74,8 +78,8 @@ export function WorkoutExercisePicker({
 
   const query = filters.q.trim().toLocaleLowerCase();
   const visible = useMemo(
-    () =>
-      exercises.filter(
+    () => {
+      const matches = exercises.filter(
         (exercise) =>
           !excludeIds.has(exercise.id) &&
           (!query || `${exercise.title} ${exercise.slug}`.toLocaleLowerCase().includes(query)) &&
@@ -83,12 +87,16 @@ export function WorkoutExercisePicker({
           (!filters.muscle ||
             exercise.primary_muscle === filters.muscle ||
             exercise.secondary_muscles.includes(filters.muscle)),
-      ),
-    [exercises, excludeIds, query, filters.equipment, filters.muscle],
+      );
+      if (!replaceMuscle) return matches;
+      return matches.sort((a, b) =>
+        Number(b.primary_muscle === replaceMuscle) - Number(a.primary_muscle === replaceMuscle));
+    },
+    [exercises, excludeIds, query, filters.equipment, filters.muscle, replaceMuscle],
   );
 
   const recentVisible = useMemo(() => {
-    if (hasFilters || recentIds.length === 0) return [];
+    if (replaceMuscle || hasFilters || recentIds.length === 0) return [];
     const list: LoggerLibraryExercise[] = [];
     for (const id of recentIds) {
       if (excludeIds.has(id)) continue;
@@ -97,10 +105,11 @@ export function WorkoutExercisePicker({
       if (list.length >= 8) break;
     }
     return list;
-  }, [hasFilters, recentIds, excludeIds, byId]);
+  }, [hasFilters, recentIds, excludeIds, byId, replaceMuscle]);
 
   const toggle = (id: string) =>
     setSelected((previous) => {
+      if (replaceMuscle) return new Set(previous.has(id) ? [] : [id]);
       const next = new Set(previous);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -295,8 +304,10 @@ export function WorkoutExercisePicker({
           </label>
         </div>
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm">
-          <span className="text-[var(--text-muted)]" role="status">
-            {t("training.picker.selected", { count: selectedIds.length })}
+          <span className="min-w-0 flex-1 break-words text-[var(--text-muted)]" role="status">
+            {replaceMuscle
+              ? byId.get(selectedIds[0])?.title ?? t("workouts.swap.hint")
+              : t("training.picker.selected", { count: selectedIds.length })}
           </span>
           <div className="flex flex-wrap gap-x-3">
             {hasFilters && (
@@ -355,6 +366,7 @@ export function WorkoutExercisePicker({
         <button
           type="button"
           onClick={onClose}
+          disabled={saving}
           className="min-h-11 rounded-xl border border-[var(--border-subtle)] px-4 text-sm font-semibold hover:bg-[var(--bg-surface-hover)]"
         >
           {t("training.picker.cancel")}
@@ -362,10 +374,10 @@ export function WorkoutExercisePicker({
         <button
           type="button"
           onClick={() => onAdd(selectedIds)}
-          disabled={selectedIds.length === 0}
+          disabled={saving || selectedIds.length === 0}
           className="training-action min-h-11 min-w-0 rounded-xl px-3 text-sm font-semibold disabled:opacity-40"
         >
-          {t("training.picker.add", { count: selectedIds.length })}
+          {saving ? t("common.saving") : replaceMuscle ? t("workouts.swap.replace") : t("training.picker.add", { count: selectedIds.length })}
         </button>
       </div>
     </div>
