@@ -47,6 +47,33 @@ async function checkGuestRoutine(page) {
   await page.getByText("Ready when you are.", { exact: true }).waitFor();
 }
 
+async function checkTraining(page) {
+  const card = page.locator(".plan-card");
+  const open = () => card.getByRole("button", { name: "Plan week", exact: true }).click();
+  await open();
+  await card.locator('select[name="routine"]').selectOption({ label: "Forte QA routine" });
+  await card.locator('input[name="weekly"]').check();
+  await card.getByRole("button", { name: "Save plan", exact: true }).click();
+  await card.getByText("Plan saved").waitFor();
+  await page.reload();
+  await open();
+  await card.getByText("Today ✓ Completed").waitFor();
+  await card.getByRole("button", { name: /✓ Forte QA routine/ }).click();
+  await page.getByRole("region", { name: "Session highlights" }).waitFor();
+  await page.reload();
+  await page.getByRole("button", { name: "View progress", exact: true }).click();
+  const trends = page.getByRole("region", { name: "Training trends" });
+  await trends.getByText("Primary muscle groups").waitFor();
+  await trends.getByText("132", { exact: true }).first().waitFor();
+  assert.equal(await trends.locator("button[data-week]").count(), 8);
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await page.reload();
+  await open();
+  await card.getByRole("button", { name: "End weekly repeat from this day" }).click();
+  await card.getByText("No routine planned").waitFor();
+  await page.reload();
+}
+
 async function checkGuestReuse(page) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const text = (value) => page.getByText(value, { exact: true }).first();
@@ -245,6 +272,10 @@ async function verify(platform, colorScheme) {
     assert.deepEqual(layout, { theme: colorScheme, overflow: false, loaded: true });
     await checkGuestRoutine(page);
     console.log("PASS", platform, "guest routine, edit, set targets, local finish and history");
+    if (process.argv.includes("--training")) {
+      await checkTraining(page);
+      console.log("PASS", platform, "guest schedule, completed session, weekly trends, reload and layout");
+    }
     await checkGuestReuse(page);
     console.log("PASS", platform, "offline routine copy, repeat, full and partial swaps, restart and intact history");
     await checkGuestProgression(page, platform);

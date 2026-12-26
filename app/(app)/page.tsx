@@ -1,3 +1,5 @@
+import { TrainingCalendar } from "@/components/training-calendar";
+import { localDay } from "@/lib/training-plan";
 import { WorkoutElapsed } from "@/components/app-frame";
 import Link from "next/link";
 import { db } from "@/lib/db";
@@ -43,9 +45,12 @@ interface HistoryEntry {
 export default async function DashboardPage() {
   const { locale, t } = await getI18n();
   const userId = await requireSessionUserId();
-  const [profile, routines] = await Promise.all([
+  const [profile, routines, calendar] = await Promise.all([
     getUserProfile(db, userId),
     listRoutines(db, userId),
+    db.selectFrom("workout").select(["id", "routine_id", "title", "ended_at"])
+      .where("owner_id", "=", userId).where("ended_at", "is not", null)
+      .orderBy("ended_at", "desc").execute(),
   ]);
   const timeZone = profile?.timezone ?? DEFAULT_TIME_ZONE;
 
@@ -289,6 +294,15 @@ export default async function DashboardPage() {
           </dl>
         </section>
       </div>
+
+      <TrainingCalendar
+        owner={userId} zone={timeZone} initialDay={localDay(now, timeZone)}
+        busy={activeCards.length > 0} startAction={startWorkoutFormAction}
+        routines={routines.map(({ id, title }) => ({ id, title }))}
+        sessions={calendar.map(row => ({
+          id: row.id, title: row.title, routineId: row.routine_id, endedAt: row.ended_at!.toISOString(), day: localDay(row.ended_at!, timeZone),
+        }))}
+      />
 
       {activeCards.length > 1 ? (
         <section aria-label={t("dashboard.moreActive.label")} className="mt-5">

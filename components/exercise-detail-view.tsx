@@ -13,10 +13,11 @@ import {
   computeLocalExerciseStats,
 } from "@/lib/local-analytics";
 import { PROGRESS_RANGES, rangeLabel, type ProgressRange } from "@/lib/progress";
-import { recordCategoryLabel, type RecordCategory } from "@/lib/records";
+import { recordCategoryLabel } from "@/lib/records";
 import { formatSetValues } from "@/lib/workout-stats";
-import { formatDateTime, formatDayAndMonth, formatDuration, formatNumber } from "@/lib/i18n/format";
+import { formatDateTime, formatDayAndMonth, formatNumber } from "@/lib/i18n/format";
 import { useI18n } from "@/lib/i18n/context";
+import { formatRecordMetric } from "@/lib/record-metric";
 import type { Locale } from "@/lib/i18n";
 
 type DetailTab = "how-to" | "statistics" | "history";
@@ -29,40 +30,6 @@ function splitNumberedSteps(howTo: string | null): string[] | null {
     .filter(Boolean);
   if (lines.length === 0 || !lines.every((line) => /^\d+[.)]\s+\S/.test(line))) return null;
   return lines.map((line) => line.replace(/^\d+[.)]\s+/, ""));
-}
-
-function formatRecordMetric(
-  category: RecordCategory,
-  value: number,
-  locale: Locale,
-  t: ReturnType<typeof useI18n>["t"],
-): string {
-  switch (category) {
-    case "heaviest_weight":
-    case "heaviest_added_weight":
-    case "lowest_assistance":
-    case "best_e1rm":
-      return t("common.quantity", { value: formatNumber(locale, Math.round(value * 10) / 10), unit: t("common.unit.kg") });
-    case "best_set_volume":
-      return t("common.quantity", { value: formatNumber(locale, Math.round(value)), unit: t("common.unit.kg") });
-    case "most_reps":
-      return t("common.plural.reps", { count: Math.round(value) });
-    case "best_duration":
-    case "longest_duration":
-      return formatDuration(locale, Math.round(value));
-    case "longest_distance":
-      return t("common.quantity", { value: formatNumber(locale, Math.round(value)), unit: t("common.unit.m") });
-    case "best_pace":
-      return `${formatNumber(locale, Math.round(value * 100) / 100)} m/s`;
-    case "most_floors":
-      return formatNumber(locale, Math.round(value));
-    case "best_floors_per_minute":
-      return `${formatNumber(locale, Math.round(value * 10) / 10)}/min`;
-    case "most_steps":
-      return formatNumber(locale, Math.round(value));
-    case "best_steps_per_minute":
-      return `${formatNumber(locale, Math.round(value * 10) / 10)}/min`;
-  }
 }
 
 function primaryChartForExercise(

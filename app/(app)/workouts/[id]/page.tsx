@@ -1,5 +1,7 @@
+import { recentExercises } from "@/lib/recent-exercises";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
+import { previousSession } from "@/lib/session-comparison";
 import { getWorkoutTree } from "@/lib/workouts";
 import { getVocabularies, listExercises } from "@/lib/exercises";
 import { getPreviousPerformances, type PreviousPerformance } from "@/lib/previous-performance";
@@ -34,13 +36,21 @@ export default async function WorkoutPage({
   if (workout.ended_at !== null) {
     // Earned records are derived from history strictly before this workout, so
     // they are read here rather than stored on the workout row.
-    const records = await getWorkoutRecords(db, userId, workout.id);
+    const [records, prior] = await Promise.all([
+      getWorkoutRecords(db, userId, workout.id),
+      workout.routine_id ? db.selectFrom("workout").select("id")
+        .where("owner_id", "=", userId).where("routine_id", "=", workout.routine_id)
+        .where("id", "!=", workout.id).where("ended_at", "<=", workout.started_at)
+        .orderBy("ended_at", "desc").orderBy("id", "desc").limit(1).executeTakeFirst() : undefined,
+    ]);
+    const earlier = prior ? await getWorkoutTree(db, prior.id, userId) : undefined;
     return (
       <WorkoutDetail
         workout={workout}
         timeZone={timeZone}
         muscles={muscles}
         records={records}
+        previous={previousSession(workout, earlier ? [earlier] : [], timeZone)}
       />
     );
   }
@@ -49,7 +59,8 @@ export default async function WorkoutPage({
   // and last time's values for the exercises the workout started with. An
   // exercise added mid-workout is not in `previous` yet; the logger asks for it
   // when the row is added.
-  const [exercises, performances] = await Promise.all([
+  const [recent, exercises, performances] = await Promise.all([
+    recentExercises(userId),
     listExercises(db, userId, {}),
     getPreviousPerformances(
       db,
@@ -64,7 +75,7 @@ export default async function WorkoutPage({
   for (const [templateId, performance] of performances) previous[templateId] = performance;
 
   return (
-    <WorkoutLogger
+    <WorkoutLogger recentExerciseIds={recent}
       initial={workout}
       userId={userId}
       timeZone={timeZone}

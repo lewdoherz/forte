@@ -132,141 +132,148 @@ try {
   await page.waitForURL(baseURL + "/");
   await page.waitForSelector('h1:text-is("Dashboard")');
 
-  // A private snapshot exists for the initial, unmodified active workout.
-  await openRecap();
-  await button("Repeat workout").click();
-  const swap = button("Replace Bent Over Row (Barbell)");
-  await swap.waitFor();
-  const tip = page.getByText("Try 82.5 kg × 8", { exact: true });
-  await tip.waitFor();
-  await page.reload();
-  await swap.waitFor();
-  await page.waitForFunction(async () => !!await caches.match(location.href));
-  const session = (await active())[0].id;
-  await swap.click();
-  const replacement = "Bench Press (Dumbbell)";
-  await page.getByRole("searchbox").fill(replacement);
-  await page.getByText(replacement, { exact: true }).first().click();
-  await button("Replace").click();
-  await page.getByRole("heading", { name: replacement, exact: true }).waitFor();
-  await page.getByLabel("kg", { exact: true }).first().fill("17");
-  await reps.fill("12");
-  await button("Complete set").first().click();
-  await eventually(async () => (await sets(session))[0].completed_at && !(await queue()).pending.length,
-    "acknowledged swap");
-  const synced = await sets(session);
-  assert.equal(synced[0].title, replacement);
-  assert.equal(synced[0].reps, 12);
-  assert.equal(Number(synced[0].weight_kg), 17);
-  let writes = 0;
-  page.on("request", request => {
-    const path = new URL(request.url()).pathname;
-    if (request.method() === "POST" && ["/workouts/" + session, "/api/offline/sync"].includes(path)) writes++;
-  });
-  await context.setOffline(true);
-  assert((await page.reload()).fromServiceWorker());
-  await button("Undo completed set").first().waitFor();
-  const local = (await queue()).sessions.find(w => w.id === session).exercises[0];
-  assert.equal(local.template.title, replacement);
-  assert.equal(local.sets[0].id, synced[0].id);
-  assert(local.sets[0].completed_at);
-  await context.setOffline(false);
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
-  await sleep(2300);
-  assert.equal(writes, 0, "clean reconnect must not submit any workout");
-  assert.deepEqual(await sets(session), synced);
-  console.log("PASS synced substitution survives a cached reload and reconnect");
+  if (process.argv.includes("--training")) {
+    const { verifyTraining } = await import("./verify-training-browser.mjs");
+    await verifyTraining({ page, context, pool, owner, baseURL, queue, openRecap, errors });
+  } else await verifyReuse();
 
-  await discard();
-  await eventually(async () => !(await active()).length && !(await queue()).pending.length,
-    "server discard acknowledgement");
-  await page.reload();
-  await page.getByText(/Start empty workout/i).first().waitFor();
-  assert.equal((await queue()).sessions.length, 0);
-  console.log("PASS discarded synchronized repeat stays gone after reload");
+  async function verifyReuse() {
+    // A private snapshot exists for the initial, unmodified active workout.
+    await openRecap();
+    await button("Repeat workout").click();
+    const swap = button("Replace Bent Over Row (Barbell)");
+    await swap.waitFor();
+    const tip = page.getByText("Try 82.5 kg × 8", { exact: true });
+    await tip.waitFor();
+    await page.reload();
+    await swap.waitFor();
+    await page.waitForFunction(async () => !!await caches.match(location.href));
+    const session = (await active())[0].id;
+    await swap.click();
+    const replacement = "Bench Press (Dumbbell)";
+    await page.getByRole("searchbox").fill(replacement);
+    await page.getByText(replacement, { exact: true }).first().click();
+    await button("Replace").click();
+    await page.getByRole("heading", { name: replacement, exact: true }).waitFor();
+    await page.getByLabel("kg", { exact: true }).first().fill("17");
+    await reps.fill("12");
+    await button("Complete set").first().click();
+    await eventually(async () => (await sets(session))[0].completed_at && !(await queue()).pending.length,
+      "acknowledged swap");
+    const synced = await sets(session);
+    assert.equal(synced[0].title, replacement);
+    assert.equal(synced[0].reps, 12);
+    assert.equal(Number(synced[0].weight_kg), 17);
+    let writes = 0;
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() === "POST" && ["/workouts/" + session, "/api/offline/sync"].includes(path)) writes++;
+    });
+    await context.setOffline(true);
+    assert((await page.reload()).fromServiceWorker());
+    await button("Undo completed set").first().waitFor();
+    const local = (await queue()).sessions.find(w => w.id === session).exercises[0];
+    assert.equal(local.template.title, replacement);
+    assert.equal(local.sets[0].id, synced[0].id);
+    assert(local.sets[0].completed_at);
+    await context.setOffline(false);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await sleep(2300);
+    assert.equal(writes, 0, "clean reconnect must not submit any workout");
+    assert.deepEqual(await sets(session), synced);
+    console.log("PASS synced substitution survives a cached reload and reconnect");
 
-  // Lose connectivity after the hosted recap has already rendered.
-  await openRecap();
-  await context.setOffline(true);
-  await button("Save as routine").click();
-  await button("Create routine").waitFor();
-  const name = page.locator("input:visible").first();
-  assert.equal(await name.inputValue(), "Pull Day");
-  assert.equal(await reps.inputValue(), String(original[0].reps));
-  await name.fill("Offline copy");
-  await reps.fill("13");
-  await button("Create routine").click();
-  await page.getByText("Offline copy", { exact: true }).first().waitFor();
-  assert.equal((await queue()).routines.length, 1);
-  await context.setOffline(false);
-  await eventually(async () => !(await queue()).routines.length, "routine sync");
-  assert.equal((await pool.query("select id from routine where title='Offline copy'")).rowCount, 1);
-  console.log("PASS open web recap creates an editable routine after disconnect");
+    await discard();
+    await eventually(async () => !(await active()).length && !(await queue()).pending.length,
+      "server discard acknowledgement");
+    await page.reload();
+    await page.getByText(/Start empty workout/i).first().waitFor();
+    assert.equal((await queue()).sessions.length, 0);
+    console.log("PASS discarded synchronized repeat stays gone after reload");
 
-  await openRecap();
-  await context.setOffline(true);
-  await button("Repeat workout").click();
-  await swap.waitFor();
-  assert.equal(await reps.inputValue(), "");
-  assert.equal(await reps.getAttribute("placeholder"), String(original[0].reps));
-  const pending = await queue();
-  assert.equal(pending.pending.length, 1);
-  assert.equal(pending.sessions.length, 1);
-  assert.equal((await active()).length, 0);
-  const repeated = pending.sessions[0].id;
-  await tip.waitFor();
-  const apply = tip.locator("../..").getByRole("button", { name: /^Apply to / });
-  if (process.env.FORTE_TEST_SCREENSHOTS) {
-    await tip.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: join(process.env.FORTE_TEST_SCREENSHOTS, "signed-progression.png") });
-  }
-  await apply.click();
-  const applied = async () => (await queue()).sessions.find(w => w.id === repeated)
-    ?.exercises.find(e => e.template.title === lift)?.sets ?? [];
-  const expected = original.filter(s => s.title === lift).length;
-  assert(expected > 0);
-  await eventually(async () => (await applied()).filter(s =>
-    Number(s.weight_kg) === 82.5 && s.reps === 8 && s.completed_at === null).length === expected,
-    "progression recorded locally without completing sets");
-  assert.equal((await queue()).pending.length, 1);
-  await page.reload();
-  await swap.waitFor();
-  assert.equal(await tip.count(), 0);
-  await context.setOffline(false);
-  await eventually(async () => (await active()).length === 1 && !(await queue()).pending.length,
-    "offline repeat sync");
-  assert.deepEqual(await active(), [{ id: repeated }]);
-  const uploaded = (await sets(repeated)).filter(s => s.title === lift);
-  assert.equal(uploaded.length, expected);
-  assert(uploaded.every(s => Number(s.weight_kg) === 82.5 && s.reps === 8 && s.completed_at === null));
-  assert.deepEqual(await sets(source), original);
-  console.log("PASS signed-in suggestion matches offline, survives restart and syncs without completing sets");
-  console.log("PASS open web recap queues exactly one repeat after disconnect");
+    // Lose connectivity after the hosted recap has already rendered.
+    await openRecap();
+    await context.setOffline(true);
+    await button("Save as routine").click();
+    await button("Create routine").waitFor();
+    const name = page.locator("input:visible").first();
+    assert.equal(await name.inputValue(), "Pull Day");
+    assert.equal(await reps.inputValue(), String(original[0].reps));
+    await name.fill("Offline copy");
+    await reps.fill("13");
+    await button("Create routine").click();
+    await page.getByText("Offline copy", { exact: true }).first().waitFor();
+    assert.equal((await queue()).routines.length, 1);
+    await context.setOffline(false);
+    await eventually(async () => !(await queue()).routines.length, "routine sync");
+    assert.equal((await pool.query("select id from routine where title='Offline copy'")).rowCount, 1);
+    console.log("PASS open web recap creates an editable routine after disconnect");
 
-  await context.setOffline(true);
-  await discard();
-  assert.deepEqual((await queue()).pending, [{ id: repeated, op: "discard" }]);
-  await page.reload();
-  await page.getByText(/Start empty workout/i).first().waitFor();
-  assert.equal((await queue()).sessions.length, 0);
-  assert.deepEqual(await active(), [{ id: repeated }]);
-  await context.setOffline(false);
-  await eventually(async () => !(await active()).length && !(await queue()).pending.length,
-    "deferred discard sync");
-  const endpoint = "/api/offline/sync";
-  const data = { workoutDiscards: [source, repeated] };
-  const post = id => context.request.post(endpoint, { data, headers: { "X-Forte-Owner": id } });
-  assert.equal((await post(randomUUID())).status(), 401);
-  assert.equal((await context.request.post(endpoint, { data })).status(), 400);
-  assert.equal((await post(owner)).status(), 200);
-  assert.deepEqual(await sets(source), original);
-  assert.equal((await active()).length, 0);
-  assert.deepEqual(errors, []);
-  console.log("PASS offline discard survives restart, retries safely and preserves completed history");
-  if (process.argv.includes("--routine-transfer")) {
-    const { verifyTransfers } = await import("./verify-routine-transfer-browser.mjs");
-    await verifyTransfers({ browser, source: page, env, baseURL, pool });
+    await openRecap();
+    await context.setOffline(true);
+    await button("Repeat workout").click();
+    await swap.waitFor();
+    assert.equal(await reps.inputValue(), "");
+    assert.equal(await reps.getAttribute("placeholder"), String(original[0].reps));
+    const pending = await queue();
+    assert.equal(pending.pending.length, 1);
+    assert.equal(pending.sessions.length, 1);
+    assert.equal((await active()).length, 0);
+    const repeated = pending.sessions[0].id;
+    await tip.waitFor();
+    const apply = tip.locator("../..").getByRole("button", { name: /^Apply to / });
+    if (process.env.FORTE_TEST_SCREENSHOTS) {
+      await tip.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(process.env.FORTE_TEST_SCREENSHOTS, "signed-progression.png") });
+    }
+    await apply.click();
+    const applied = async () => (await queue()).sessions.find(w => w.id === repeated)
+      ?.exercises.find(e => e.template.title === lift)?.sets ?? [];
+    const expected = original.filter(s => s.title === lift).length;
+    assert(expected > 0);
+    await eventually(async () => (await applied()).filter(s =>
+      Number(s.weight_kg) === 82.5 && s.reps === 8 && s.completed_at === null).length === expected,
+      "progression recorded locally without completing sets");
+    assert.equal((await queue()).pending.length, 1);
+    await page.reload();
+    await swap.waitFor();
+    assert.equal(await tip.count(), 0);
+    await context.setOffline(false);
+    await eventually(async () => (await active()).length === 1 && !(await queue()).pending.length,
+      "offline repeat sync");
+    assert.deepEqual(await active(), [{ id: repeated }]);
+    const uploaded = (await sets(repeated)).filter(s => s.title === lift);
+    assert.equal(uploaded.length, expected);
+    assert(uploaded.every(s => Number(s.weight_kg) === 82.5 && s.reps === 8 && s.completed_at === null));
+    assert.deepEqual(await sets(source), original);
+    console.log("PASS signed-in suggestion matches offline, survives restart and syncs without completing sets");
+    console.log("PASS open web recap queues exactly one repeat after disconnect");
+
+    await context.setOffline(true);
+    await discard();
+    assert.deepEqual((await queue()).pending, [{ id: repeated, op: "discard" }]);
+    await page.reload();
+    await page.getByText(/Start empty workout/i).first().waitFor();
+    assert.equal((await queue()).sessions.length, 0);
+    assert.deepEqual(await active(), [{ id: repeated }]);
+    await context.setOffline(false);
+    await eventually(async () => !(await active()).length && !(await queue()).pending.length,
+      "deferred discard sync");
+    const endpoint = "/api/offline/sync";
+    const data = { workoutDiscards: [source, repeated] };
+    const post = id => context.request.post(endpoint, { data, headers: { "X-Forte-Owner": id } });
+    assert.equal((await post(randomUUID())).status(), 401);
+    assert.equal((await context.request.post(endpoint, { data })).status(), 400);
+    assert.equal((await post(owner)).status(), 200);
+    assert.deepEqual(await sets(source), original);
+    assert.equal((await active()).length, 0);
     assert.deepEqual(errors, []);
+    console.log("PASS offline discard survives restart, retries safely and preserves completed history");
+    if (process.argv.includes("--routine-transfer")) {
+      const { verifyTransfers } = await import("./verify-routine-transfer-browser.mjs");
+      await verifyTransfers({ browser, source: page, env, baseURL, pool });
+      assert.deepEqual(errors, []);
+    }
   }
 } finally {
   await browser?.close();

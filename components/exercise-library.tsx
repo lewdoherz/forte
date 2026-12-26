@@ -1,5 +1,6 @@
 "use client";
 
+import { useExerciseShelf, Favorite, ShelfControls } from "./exercise-shelf";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -28,11 +29,14 @@ import type { LibraryExercise } from "@/lib/exercise-library";
  * never side by side at 320px.
  */
 export function ExerciseLibrary({
+  owner, recentIds,
   children,
   exercises,
   muscles,
   equipment,
 }: {
+  owner: string;
+  recentIds: string[];
   children: ReactNode;
   exercises: LibraryExercise[];
   muscles: VocabularyEntry[];
@@ -52,6 +56,7 @@ export function ExerciseLibrary({
         }`}
       >
         <ExerciseLibraryPanel
+          owner={owner} recentIds={recentIds}
           exercises={exercises}
           muscles={muscles}
           equipment={equipment}
@@ -77,6 +82,7 @@ function activeExerciseId(pathname: string): string | null {
 }
 
 function ExerciseLibraryPanel({
+  owner, recentIds,
   exercises: initialExercises,
   muscles,
   equipment,
@@ -85,6 +91,8 @@ function ExerciseLibraryPanel({
   exercises: LibraryExercise[];
   muscles: VocabularyEntry[];
   equipment: VocabularyEntry[];
+  owner: string;
+  recentIds: string[];
   activeId: string | null;
 }) {
   const router = useRouter();
@@ -122,7 +130,9 @@ function ExerciseLibraryPanel({
   // these filters is outstanding the list shows a loading line rather than the
   // unfiltered catalog, so a filtered URL never briefly renders the wrong rows.
   const filtered = result?.key === filterKey ? result.rows : null;
-  const exercises = hasFilters ? filtered : initialExercises;
+  const shelf = useExerciseShelf(owner, recentIds);
+  const matches = hasFilters ? filtered : initialExercises;
+  const exercises = matches && shelf.filter(matches);
 
   // Row links carry the active filters, so opening a detail does not clear the
   // panel's filter. The detail's back link mirrors this.
@@ -167,6 +177,7 @@ function ExerciseLibraryPanel({
         onClear={() => router.replace("/exercises", { scroll: false })}
       />
 
+      <div className="px-3"><ShelfControls shelf={shelf} /></div>
       <div className={`sm:min-h-0 sm:flex-1 sm:overflow-y-auto ${pending ? "opacity-60" : ""}`}>
         {exercises === null ? (
           <p className="px-4 py-6 text-sm text-zinc-500">{t("common.loading")}</p>
@@ -177,11 +188,11 @@ function ExerciseLibraryPanel({
             {exercises.map((exercise) => {
               const active = exercise.id === activeId;
               return (
-                <li key={exercise.id} className="border-b border-zinc-100 last:border-b-0">
+                <li key={exercise.id} className="flex items-center border-b border-zinc-100 last:border-b-0">
                   <Link
                     href={hrefFor(exercise.id)}
                     aria-current={active ? "page" : undefined}
-                    className={`flex items-center gap-3 px-4 py-2.5 ${
+                    className={`flex min-w-0 flex-1 items-center gap-3 px-4 py-2.5 ${
                       active ? "bg-sky-50" : "hover:bg-zinc-50"
                     }`}
                   >
@@ -200,6 +211,7 @@ function ExerciseLibraryPanel({
                       </span>
                     ) : null}
                   </Link>
+                  <Favorite shelf={shelf} item={exercise} />
                 </li>
               );
             })}

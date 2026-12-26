@@ -1,7 +1,12 @@
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
+import { TrainingInsights } from "@/components/training-insights";
+import { loadTrainingLogs } from "@/lib/training-insights-server";
+import { localDay } from "@/lib/training-plan";
+import { getUserProfile } from "@/lib/users";
+import { DEFAULT_TIME_ZONE } from "@/lib/timezone";
 import { db } from "@/lib/db";
-import { getVisibleExercise, listExercises } from "@/lib/exercises";
+import { getVisibleExercise, listExercises, getVocabularies } from "@/lib/exercises";
 import { requireSessionUserId } from "@/lib/auth-session";
 import { getI18n } from "@/lib/i18n/server";
 import {
@@ -39,7 +44,12 @@ export default async function ProgressPage({ searchParams }: { searchParams: Sea
     }
   }
 
-  const exercises = await listExercises(db, userId, {});
+  const [exercises, profile, { muscles }] = await Promise.all([
+    listExercises(db, userId, {}), getUserProfile(db, userId), getVocabularies(db),
+  ]);
+  const zone = profile?.timezone ?? DEFAULT_TIME_ZONE;
+  const now = new Date();
+  const logs = await loadTrainingLogs(userId, zone, now, new Map(exercises.map(e => [e.id, e.title])));
   const options = exercises.map((exercise) => ({ id: exercise.id, title: exercise.title }));
   const ranges = PROGRESS_RANGES.map((option) => ({
     value: option,
@@ -50,6 +60,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Sea
     <main className="mx-auto max-w-3xl px-4 py-10">
       <h1 className="text-2xl font-semibold">{t("nav.progress")}</h1>
       <p className="mt-2 max-w-2xl text-sm text-zinc-500">{t("progress.intro")}</p>
+
+      <TrainingInsights logs={logs} today={localDay(now, zone)} muscles={muscles} />
 
       <Suspense fallback={null}>
         <ProgressControls options={options} ranges={ranges} range={range} />

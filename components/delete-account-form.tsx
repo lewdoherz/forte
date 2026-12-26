@@ -3,6 +3,7 @@
 import { useActionState, useCallback } from "react";
 import { useI18n } from "@/lib/i18n/context";
 import type { AccountActionState } from "@/lib/account-actions";
+import { favoritesKey, planKey } from "@/lib/training-plan";
 import { clearOfflineClientData } from "@/lib/offline-store";
 import { beginOfflineSignOut, endOfflineSignOut } from "@/lib/offline-sync";
 
@@ -16,7 +17,7 @@ type FormAction = (
  * for a typed word rather than a single click — a stray tap should not be able
  * to end an account.
  */
-export function DeleteAccountForm({ action }: { action: FormAction }) {
+export function DeleteAccountForm({ action, owner }: { action: FormAction; owner: string }) {
   const { t } = useI18n();
   const isolatedAction = useCallback<FormAction>(
     async (prev, formData) => {
@@ -28,6 +29,9 @@ export function DeleteAccountForm({ action }: { action: FormAction }) {
         await beginOfflineSignOut();
         try {
           await clearOfflineClientData({ discardPending: true });
+          // These are device preferences. Keep them on normal sign-out, but
+          // remove only this account's keys on confirmed account deletion.
+          for (const key of [planKey(owner), favoritesKey(owner)]) localStorage.removeItem(key);
         } catch {
           endOfflineSignOut();
           return { error: t("account.danger.offlineError") };
@@ -40,7 +44,7 @@ export function DeleteAccountForm({ action }: { action: FormAction }) {
       }
       return action(prev, formData);
     },
-    [action, t],
+    [action, owner, t],
   );
   const [state, formAction, pending] = useActionState(isolatedAction, null);
   const error = state && "error" in state ? state.error : undefined;

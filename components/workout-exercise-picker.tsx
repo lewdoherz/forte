@@ -1,5 +1,6 @@
 "use client";
 
+import { useExerciseShelf, Favorite, ShelfControls } from "./exercise-shelf";
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ExerciseThumbnail } from "@/components/exercise-media";
 import { ExerciseDetailView } from "@/components/exercise-detail-view";
@@ -12,12 +13,13 @@ import { useI18n } from "@/lib/i18n/context";
 interface Filters {
   q: string;
   muscle: string;
-  equipment: string;
+  equipment: string[];
 }
 
-const EMPTY_FILTERS: Filters = { q: "", muscle: "", equipment: "" };
+const EMPTY_FILTERS: Filters = { q: "", muscle: "", equipment: [] };
 
 export function WorkoutExercisePicker({
+  owner, onGroup,
   exercises,
   muscles,
   equipment,
@@ -30,6 +32,8 @@ export function WorkoutExercisePicker({
   onAdd,
   onClose,
 }: {
+  owner: string;
+  onGroup?: (ids: string[]) => void;
   exercises: LoggerLibraryExercise[];
   muscles: VocabularyEntry[];
   equipment: VocabularyEntry[];
@@ -43,12 +47,13 @@ export function WorkoutExercisePicker({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const shelf = useExerciseShelf(owner, recentIds);
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [inspectingId, setInspectingId] = useState<string | null>(null);
   const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const results = useRef<HTMLDivElement>(null);
-  const hasFilters = Boolean(filters.q || filters.muscle || filters.equipment);
+  const hasFilters = Boolean(filters.q || filters.muscle || filters.equipment.length);
 
   useEffect(() => {
     results.current?.scrollTo({ top: 0 });
@@ -67,15 +72,13 @@ export function WorkoutExercisePicker({
     };
   }, []);
 
-  const selectedIds = exercises
-    .filter((exercise) => selected.has(exercise.id) && !excludeIds.has(exercise.id))
-    .map((exercise) => exercise.id);
   const muscleNames = useMemo(
     () => new Map(muscles.map((entry) => [entry.code, entry.display_name])),
     [muscles],
   );
   const byId = useMemo(() => new Map(exercises.map((e) => [e.id, e])), [exercises]);
 
+  const selectedIds = [...selected].filter(id => byId.has(id) && !excludeIds.has(id));
   const query = filters.q.trim().toLocaleLowerCase();
   const visible = useMemo(
     () => {
@@ -83,7 +86,7 @@ export function WorkoutExercisePicker({
         (exercise) =>
           !excludeIds.has(exercise.id) &&
           (!query || `${exercise.title} ${exercise.slug}`.toLocaleLowerCase().includes(query)) &&
-          (!filters.equipment || exercise.equipment === filters.equipment) &&
+          (!filters.equipment.length || filters.equipment.includes(exercise.equipment)) &&
           (!filters.muscle ||
             exercise.primary_muscle === filters.muscle ||
             exercise.secondary_muscles.includes(filters.muscle)),
@@ -95,8 +98,9 @@ export function WorkoutExercisePicker({
     [exercises, excludeIds, query, filters.equipment, filters.muscle, replaceMuscle],
   );
 
+  const shown = shelf.filter(visible);
   const recentVisible = useMemo(() => {
-    if (replaceMuscle || hasFilters || recentIds.length === 0) return [];
+    if (shelf.mode !== "all" || replaceMuscle || hasFilters || recentIds.length === 0) return [];
     const list: LoggerLibraryExercise[] = [];
     for (const id of recentIds) {
       if (excludeIds.has(id)) continue;
@@ -105,7 +109,7 @@ export function WorkoutExercisePicker({
       if (list.length >= 8) break;
     }
     return list;
-  }, [hasFilters, recentIds, excludeIds, byId, replaceMuscle]);
+  }, [shelf.mode, hasFilters, recentIds, excludeIds, byId, replaceMuscle]);
 
   const toggle = (id: string) =>
     setSelected((previous) => {
@@ -246,6 +250,7 @@ export function WorkoutExercisePicker({
             <path d="M12 11v6m0-10v1" />
           </svg>
         </button>
+        <Favorite shelf={shelf} item={exercise} />
       </li>
     );
   }
@@ -288,14 +293,15 @@ export function WorkoutExercisePicker({
           <label className="min-w-0">
             <span className="sr-only">{t("training.picker.equipment")}</span>
             <select
-              value={filters.equipment}
-              onChange={(event) =>
-                setFilters((previous) => ({ ...previous, equipment: event.target.value }))
-              }
+              value=""
+              onChange={(event) => {
+                const code = event.currentTarget.value;
+                if (code) setFilters(previous => ({ ...previous, equipment: [...new Set([...previous.equipment, code])] }));
+              }}
               className="training-input min-h-11 w-full min-w-0 rounded-xl px-2 text-base"
             >
-              <option value="">{t("training.picker.equipment")}</option>
-              {equipment.map((entry) => (
+              <option value="">{t(filters.equipment.length ? "picks.extra" : "training.picker.equipment")}</option>
+              {equipment.filter(entry => !filters.equipment.includes(entry.code)).map((entry) => (
                 <option key={entry.code} value={entry.code}>
                   {entry.display_name}
                 </option>
@@ -303,6 +309,18 @@ export function WorkoutExercisePicker({
             </select>
           </label>
         </div>
+        {filters.equipment.length > 0 && (
+          <div className="flex min-w-0 gap-1.5 overflow-x-auto">
+            {equipment.filter(entry => filters.equipment.includes(entry.code)).map(entry => (
+              <button type="button" key={entry.code} className="min-h-10 shrink-0 rounded-xl bg-[var(--accent-soft-bg)] px-3 text-xs font-semibold text-[var(--accent-text)]"
+                aria-label={t("picks.removeEquipment", { name: entry.display_name })}
+                onClick={() => setFilters(previous => ({
+                  ...previous, equipment: previous.equipment.filter(code => code !== entry.code),
+                }))}>{entry.display_name} ×</button>
+            ))}
+          </div>
+        )}
+        <ShelfControls shelf={shelf} />
         <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 text-sm">
           <span className="min-w-0 flex-1 break-words text-[var(--text-muted)]" role="status">
             {replaceMuscle
@@ -344,7 +362,7 @@ export function WorkoutExercisePicker({
           </div>
         ) : null}
 
-        {visible.length === 0 ? (
+        {shown.length === 0 ? (
           <p className="px-1 py-5 text-sm text-[var(--text-muted)]">
             {t(hasFilters ? "training.picker.emptyFiltered" : "training.picker.empty")}
           </p>
@@ -356,13 +374,17 @@ export function WorkoutExercisePicker({
               </p>
             ) : null}
             <ul className="divide-y divide-[var(--border-subtle)]">
-              {visible.map((exercise) => renderRow(exercise, "all"))}
+              {shown.map((exercise) => renderRow(exercise, "all"))}
             </ul>
           </div>
         )}
       </div>
 
       <div className="sticky bottom-0 z-10 grid shrink-0 grid-cols-[auto_1fr] gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+        {onGroup && selectedIds.length >= 2 && (
+          <button type="button" className="col-span-2 min-h-11 rounded-xl bg-[var(--accent-soft-bg)] px-3 text-sm font-semibold text-[var(--accent-text)]"
+            onClick={() => onGroup(selectedIds)}>{t("bulk.group")}</button>
+        )}
         <button
           type="button"
           onClick={onClose}

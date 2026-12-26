@@ -406,3 +406,53 @@ body:has(.training) {
     line-height: 1.25rem;
   }
 }
+
+/* The calendar shares Forte's light and dark training palettes. */
+.plan-card :is(.plan-button,select,input[type="date"]) {
+  min-height: 44px;
+  max-width: 100%;
+  min-width: 0;
+  padding: .5rem .75rem;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: .8rem;
+  font-size: .875rem;
+}
+.plan-card .plan-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.plan-card .plan-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+.plan-card .plan-cell {
+  min-width: 0;
+  min-height: 44px;
+  padding: .3rem 0 .15rem;
+  border-radius: .65rem;
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+}
+.plan-card .plan-cell[data-other="true"] { color: var(--text-muted); }
+.plan-card .plan-cell[aria-current="date"] { box-shadow: inset 0 0 0 1.5px var(--accent-text); font-weight: 700; }
+.plan-card .plan-cell:hover, .plan-card .plan-button:not(.plan-primary):hover { background: var(--bg-surface-hover); }
+.plan-card .plan-cell[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); font-weight: 700; }
+.plan-card .plan-dot {
+  display: inline-block;
+  height: 7px;
+  width: 7px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  color: var(--accent-text);
+}
+.plan-card .plan-cell[aria-pressed="true"] .plan-dot { color: var(--accent-fg); }
+.plan-card .plan-dot.filled { background: currentColor; }
+.plan-card :focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.plan-card button:disabled { opacity: .6; }

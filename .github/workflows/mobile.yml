@@ -70,7 +70,7 @@ jobs:
           if-no-files-found: error
   ios:
     # Android-only candidates must skip the iOS simulator install.
-    if: github.ref != 'refs/heads/candidate/v1.2.3' && github.ref != 'refs/heads/candidate/v1.3.0' && github.ref != 'refs/heads/integration/forte'
+    if: github.ref != 'refs/heads/candidate/v1.2.3' && github.ref != 'refs/heads/candidate/v1.3.0' && github.ref != 'refs/heads/integration/forte' && github.ref != 'refs/heads/feature/training-calendar'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

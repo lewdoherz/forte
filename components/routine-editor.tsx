@@ -6,6 +6,7 @@ import type { DurationRecordDirection, ExerciseType, RoutineFolder, RoutineTree,
 import type { LoggedWorkout } from "@/lib/workout-sync";
 import type { WorkoutPlan } from "@/lib/workout-reuse";
 import { SET_TYPES } from "@/schema/types";
+import { fillBlankTargets } from "@/lib/routine-targets";
 import { normaliseSupersetKeys } from "@/lib/supersets";
 import { saveRoutine } from "@/lib/routine-actions";
 import type { RoutineInput } from "@/lib/routines";
@@ -174,6 +175,7 @@ export interface RoutineEditorExercise extends PickerExercise {
 }
 
 interface RoutineEditorProps {
+  owner: string;
   library: RoutineEditorExercise[];
   muscles: VocabularyEntry[];
   equipment: VocabularyEntry[];
@@ -195,6 +197,7 @@ interface RoutineEditorProps {
  * type picker, rest override dialog, collapsible notes, and keyboard-safe mobile picker.
  */
 export function RoutineEditor({
+  owner,
   library,
   muscles,
   equipment,
@@ -310,7 +313,8 @@ export function RoutineEditor({
     [exercises, libraryById],
   );
 
-  function addExercises(ids: string[]) {
+  function addExercises(ids: string[], grouped = false) {
+    const key = grouped ? "ss-" + crypto.randomUUID().slice(0, 8) : null;
     setPickerOpen(false);
     setExercises((prev) => {
       const existing = new Set(prev.map((e) => e.template_id));
@@ -321,13 +325,13 @@ export function RoutineEditor({
         added.push({
           id: crypto.randomUUID(),
           template_id: id,
-          superset_key: null,
+          superset_key: key,
           rest_seconds: "",
           notes: "",
           sets: [emptySet()],
         });
       }
-      return added.length ? [...prev, ...added] : prev;
+      return added.length ? withNormalisedGroups([...prev, ...added]) : prev;
     });
   }
 
@@ -420,7 +424,7 @@ export function RoutineEditor({
     setExercises((prev) => {
       if (index + 1 >= prev.length) return prev;
       const next = prev.map((ex) => ({ ...ex }));
-      const key = next[index].superset_key ?? `ss-${crypto.randomUUID().slice(0, 8)}`;
+      const key = next[index].superset_key ?? next[index + 1].superset_key ?? `ss-${crypto.randomUUID().slice(0, 8)}`;
       next[index].superset_key = key;
       next[index + 1].superset_key = key;
       return withNormalisedGroups(next);
@@ -543,6 +547,7 @@ export function RoutineEditor({
     const info = libraryById[ex.template_id] ?? initialTemplateById[ex.template_id];
     const exType = exerciseTypeById[ex.template_id];
     const fields = targetFieldsFor(ex.template_id);
+    const filled = fillBlankTargets(ex.sets);
     const restNum = ex.rest_seconds.trim() === "" ? null : Number(ex.rest_seconds);
     const restDisplay =
       restNum === null || Number.isNaN(restNum)
@@ -621,6 +626,12 @@ export function RoutineEditor({
             </button>
           ) : null}
 
+          {ex.superset_key && i + 1 < exercises.length && !exercises[i + 1].superset_key && (
+            <button type="button" onClick={() => groupWithNext(i)}
+              className="min-h-11 rounded-xl border border-[var(--border-subtle)] px-3 text-sm text-[var(--accent-text)]">
+              {t("bulk.join")}
+            </button>
+          )}
           <div className="ml-auto flex items-center gap-1">
             <button
               type="button"
@@ -723,6 +734,13 @@ export function RoutineEditor({
           ))}
         </div>
 
+        {filled !== ex.sets && (
+          <div className="mt-3 rounded-xl bg-[var(--accent-soft-bg)] px-3 pb-2">
+            <button type="button" className="min-h-11 text-left text-sm font-semibold text-[var(--accent-text)]"
+              onClick={() => patchExercise(i, { sets: filled })}>{t("bulk.fill")}</button>
+            <p className="text-xs text-[var(--text-muted)]">{t("bulk.hint")}</p>
+          </div>
+        )}
         <button
           type="button"
           onClick={() => addSet(i)}
@@ -929,6 +947,8 @@ export function RoutineEditor({
           panelClassName="training-picker-modal max-w-xl"
         >
           <WorkoutExercisePicker
+            owner={owner}
+            onGroup={ids => addExercises(ids, true)}
             exercises={pickerExercises}
             muscles={muscles}
             equipment={equipment}

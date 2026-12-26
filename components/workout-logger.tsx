@@ -1045,6 +1045,7 @@ export function WorkoutLogger({
           panelClassName="training-picker-modal max-w-xl"
         >
           <WorkoutExercisePicker
+            owner={userId}
             replaceMuscle={replacing?.template.primary_muscle}
             saving={swapping}
             exercises={library}

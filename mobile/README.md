@@ -28,11 +28,21 @@ export in the same fixture without contacting a server.
 
 ### Build metadata
 
-The combined Android candidate is 1.3.0-integration.2 build 12. It follows
-1.3.0-integration.1 build 11 with the same application ID and signing identity.
+The training calendar candidate is 1.3.0-integration.3 build 13. It follows
+1.3.0-integration.2 build 12 with the same application ID and signing identity.
 iOS metadata remains at 1.2.3 build 7. The default host is https://forte.lewsherz.org.
 Both platforms include the offline training shell. The web server and database
-run separately. The mobile workflow on `integration/forte` builds only Android.
+run separately. The mobile workflow builds only Android on `feature/training-calendar`
+and `integration/forte`.
+
+Plans, weekly targets and exercise favorites are private to the current profile
+on this device. They do not sync between devices. Offline trends reflect the
+workouts cached on this device. The hosted dashboard and progress pages
+require the corresponding web update.
+
+For local verification, run `bun run verify:training` after the web build and
+`node scripts/verify-mobile-bundle.mjs --training` after regenerating the
+mobile assets. These exercise disposable accounts and browser profiles.
 
 The hosted service must acknowledge `workoutDiscards` for signed-in offline discards to finish syncing. An older server leaves them pending. See [offline logging and verification](../docs/offline-logging.md#v130-local-implementation-and-regression-checks).
 

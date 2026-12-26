@@ -1,3 +1,4 @@
+import { recentExercises } from "@/lib/recent-exercises";
 import { Suspense, type ReactNode } from "react";
 import { db } from "@/lib/db";
 import { getVocabularies, listExercises } from "@/lib/exercises";
@@ -25,7 +26,8 @@ export default async function ExercisesLayout({
   modal: ReactNode;
 }) {
   const userId = await requireSessionUserId();
-  const [rows, { muscles, equipment }] = await Promise.all([
+  const [recent, rows, { muscles, equipment }] = await Promise.all([
+    recentExercises(userId),
     listExercises(db, userId),
     getVocabularies(db),
   ]);
@@ -36,7 +38,7 @@ export default async function ExercisesLayout({
           a statically prerendered page is being built. This route is dynamic
           (it depends on the session), but the boundary keeps that guaranteed. */}
       <Suspense fallback={null}>
-        <ExerciseLibrary
+        <ExerciseLibrary owner={userId} recentIds={recent}
           exercises={rows.map(toLibraryExercise)}
           muscles={muscles}
           equipment={equipment}

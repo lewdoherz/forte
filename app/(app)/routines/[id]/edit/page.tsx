@@ -1,3 +1,4 @@
+import { recentExercises } from "@/lib/recent-exercises";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getVocabularies, listExercises } from "@/lib/exercises";
@@ -17,7 +18,8 @@ export default async function EditRoutinePage({
   const routine = await getRoutineTree(db, id, userId);
   if (!routine) redirect("/routines");
 
-  const [exercises, { muscles, equipment }, folders] = await Promise.all([
+  const [recent, exercises, { muscles, equipment }, folders] = await Promise.all([
+    recentExercises(userId),
     listExercises(db, userId, {}),
     getVocabularies(db),
     listRoutineFolders(db, userId),
@@ -39,7 +41,7 @@ export default async function EditRoutinePage({
   return (
     <main className="mx-auto max-w-5xl px-4 py-10">
       <h1 className="text-2xl font-semibold">{t("routines.edit")}</h1>
-      <RoutineEditor
+      <RoutineEditor owner={userId} recentExerciseIds={recent}
         library={library}
         muscles={muscles}
         equipment={equipment}

@@ -1,3 +1,5 @@
+import { SessionHighlights } from "./session-highlights";
+import type { previousSession } from "@/lib/session-comparison";
 import Link from "next/link";
 import type { SetType, WorkoutTree } from "@/schema/types";
 import { ExerciseThumbnail } from "@/components/exercise-media";
@@ -38,7 +40,9 @@ export async function WorkoutDetail({
   timeZone,
   muscles,
   records,
+  previous,
 }: {
+  previous: ReturnType<typeof previousSession>;
   workout: WorkoutTree;
   /** The owner's zone, so the performed date reads consistently with the history list. */
   timeZone: string;
@@ -154,6 +158,11 @@ export async function WorkoutDetail({
           </div>
         ) : null}
       </dl>
+
+      <SessionHighlights stats={stats} previous={previous} awards={records.map(r => ({
+        id: r.templateId, category: r.category, value: r.value,
+        title: workout.exercises.find(ex => ex.template_id === r.templateId)?.template.title ?? t("dashboard.records.unknownExercise"),
+      }))} />
 
       {exercises.length > 0 && (
         <div className="mt-4">

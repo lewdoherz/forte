@@ -1,3 +1,4 @@
+import { recentExercises } from "@/lib/recent-exercises";
 import { db } from "@/lib/db";
 import { getVocabularies, listExercises } from "@/lib/exercises";
 import { listRoutineFolders } from "@/lib/routines";
@@ -22,7 +23,8 @@ export default async function NewRoutinePage({ searchParams }: {
     if (!seed) notFound();
   }
   const { t } = await getI18n();
-  const [exercises, { muscles, equipment }, folders] = await Promise.all([
+  const [recent, exercises, { muscles, equipment }, folders] = await Promise.all([
+    recentExercises(userId),
     listExercises(db, userId, {}),
     getVocabularies(db),
     listRoutineFolders(db, userId),
@@ -44,7 +46,7 @@ export default async function NewRoutinePage({ searchParams }: {
   return (
     <main className="mx-auto max-w-5xl px-4 py-10">
       <h1 className="text-2xl font-semibold">{t("routines.create")}</h1>
-      <RoutineEditor library={library} muscles={muscles} equipment={equipment} folders={folders} seed={seed} />
+      <RoutineEditor owner={userId} recentExerciseIds={recent} library={library} muscles={muscles} equipment={equipment} folders={folders} seed={seed} />
     </main>
   );
 }

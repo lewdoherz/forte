@@ -1,11 +1,11 @@
 name: CI
 
-# Pushes to main and integration/forte run typecheck, lint and the production build, plus
+# The branches below run typecheck, lint and the production build, plus
 # the full verification suite on BOTH supported database dialects, plus the
 # critical path in a real browser.
 on:
   push:
-    branches: [main, integration/forte]
+    branches: [main, integration/forte, feature/training-calendar]
   pull_request:
     branches: [main]
 
@@ -36,6 +36,7 @@ jobs:
       - run: bun run verify:service-worker
       - run: bun run scripts/verify-set-suggestions.ts
       - run: bun run scripts/verify-rest-countdown.ts
+      - run: bun run scripts/verify-training.ts
       # Deliberately NO environment variables are provided here.
       #
       # `next build` runs with NODE_ENV=production but serves no traffic, so

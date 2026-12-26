@@ -64,7 +64,7 @@ async function fetchOfflineAppHtml(): Promise<string> {
       DATABASE_URL: process.env.DATABASE_URL ?? "postgresql://build:build@127.0.0.1:5432/build",
       BETTER_AUTH_SECRET:
         process.env.BETTER_AUTH_SECRET ?? "build-time-offline-bundle-placeholder-secret-0123456789",
-      BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? "https://forte-delta.vercel.app",
+      BETTER_AUTH_URL: process.env.BETTER_AUTH_URL ?? "https://forte.lewsherz.org",
       EMAIL_API_KEY: process.env.EMAIL_API_KEY ?? "re_build_placeholder",
       EMAIL_FROM: process.env.EMAIL_FROM ?? "Forte <noreply@forte.local>",
     },
@@ -172,9 +172,10 @@ async function main() {
   // 1. Always regenerate public/offline-catalog.json from migrations so it can never drift.
   await runCommand("bun", ["run", "scripts/generate-offline-catalog.ts"]);
 
-  // 2. Build production Next.js output unless explicitly skipped (e.g. already built).
+  // 2. The iOS inline loader needs Webpack's runtime. Turbopack expects
+  // external script URLs and fails during packaged startup.
   if (!SKIP_NEXT_BUILD) {
-    await runCommand("bun", ["run", "build"]);
+    await runCommand("bun", ["run", "build", "--webpack"]);
   }
 
   // 3. Render zero-user-data /offline-app HTML and collect all referenced /_next/static/* assets.

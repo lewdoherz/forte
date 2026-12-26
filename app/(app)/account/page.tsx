@@ -197,7 +197,7 @@ export default async function AccountPage({
         <section className="mt-10 border-t border-[var(--border-subtle)] pt-6">
           <h2 className="text-lg font-semibold text-[var(--danger-text)]">{t("account.danger.title")}</h2>
           <p className="mt-2 text-sm text-[var(--text-muted)]">{t("account.danger.description")}</p>
-          <DeleteAccountForm action={deleteAccountAction} />
+          <DeleteAccountForm owner={userId} action={deleteAccountAction} />
         </section>
 
         <section className="mt-10 border-t border-[var(--border-subtle)] pt-6">

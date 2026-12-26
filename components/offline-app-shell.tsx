@@ -1,4 +1,12 @@
 "use client";
+import { useExerciseShelf, Favorite, ShelfControls } from "./exercise-shelf";
+import { SessionHighlights } from "./session-highlights";
+import { previousSession } from "@/lib/session-comparison";
+import { TrainingInsights } from "@/components/training-insights";
+import { localLogs } from "@/lib/training-insights";
+import { TrainingCalendar } from "@/components/training-calendar";
+import { localDay } from "@/lib/training-plan";
+
 
 import { ForteWordmark } from "@/components/forte-mark";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -60,7 +68,7 @@ import { planFromWorkout, repeatWorkoutDraft, type WorkoutPlan } from "@/lib/wor
 
 type PrimaryTab = "home" | "workout" | "profile";
 
-type RecapScreen = { kind: "recap"; workoutId: string; backTo: PrimaryTab | "history" };
+type RecapScreen = { kind: "recap"; workoutId: string; backTo: PrimaryTab | "history" | "progress" };
 
 type AppScreen =
   | { kind: "tab"; tab: PrimaryTab }
@@ -362,6 +370,8 @@ export function OfflineAppShell() {
     [workouts, exercises, locale, timeZone],
   );
 
+  const shelf = useExerciseShelf(ownerId, recentExerciseIds);
+  const [visibleCount, showCount] = useState(150);
   const filteredExercises = useMemo(() => {
     const q = exQuery.trim().toLocaleLowerCase();
     return exercises.filter(
@@ -372,6 +382,7 @@ export function OfflineAppShell() {
     );
   }, [exercises, exQuery, exMuscle, exEquipment]);
 
+  const shownExercises = shelf.filter(filteredExercises);
   const recentExercises = useMemo(() => {
     if (exQuery || exMuscle || exEquipment) return [];
     return recentExerciseIds
@@ -848,6 +859,7 @@ export function OfflineAppShell() {
               </h1>
             </div>
             <RoutineEditor
+              owner={ownerId}
               library={exercises}
               muscles={muscles}
               equipment={equipment}
@@ -894,6 +906,7 @@ export function OfflineAppShell() {
             const plan = planFromWorkout(workout);
             return (
               <OfflineWorkoutDetail
+                previous={previousSession(workout, workouts, timeZone)}
                 workout={workout}
                 actions={plan && <WorkoutReuseActions key={workout.id} workout={workout} offline={{
                   repeat: async () => {
@@ -916,8 +929,8 @@ export function OfflineAppShell() {
                 timeZone={timeZone}
                 onBack={() =>
                   setScreen(
-                    screen.backTo === "history"
-                      ? { kind: "history" }
+                    screen.backTo === "history" || screen.backTo === "progress"
+                      ? { kind: screen.backTo }
                       : { kind: "tab", tab: screen.backTo },
                   )
                 }
@@ -993,7 +1006,7 @@ export function OfflineAppShell() {
                 <h1 className="text-2xl font-semibold tracking-tight">{t("nav.exercises")}</h1>
               </div>
               <span className="text-xs text-[var(--text-muted)]">
-                {formatNumber(locale, filteredExercises.length)}
+                {formatNumber(locale, shownExercises.length)}
               </span>
             </header>
 
@@ -1035,7 +1048,8 @@ export function OfflineAppShell() {
               </div>
             </div>
 
-            {recentExercises.length > 0 ? (
+            <ShelfControls shelf={shelf} />
+            {shelf.mode === "all" && recentExercises.length > 0 ? (
               <div className="space-y-2">
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                   {t("offline.picker.recent")}
@@ -1069,14 +1083,14 @@ export function OfflineAppShell() {
               </div>
             ) : null}
 
-            {filteredExercises.length === 0 ? (
+            {shownExercises.length === 0 ? (
               <p className="training-panel rounded-2xl border-dashed p-5 text-sm text-[var(--text-muted)]">
                 {t("training.picker.emptyFiltered")}
               </p>
             ) : (
               <ul className="space-y-2">
-                {filteredExercises.slice(0, 150).map((ex) => (
-                  <li key={ex.id}>
+                {shownExercises.slice(0, visibleCount).map((ex) => (
+                  <li key={ex.id} className="flex min-w-0 items-center gap-1">
                     <button
                       type="button"
                       onClick={() =>
@@ -1097,10 +1111,13 @@ export function OfflineAppShell() {
                       </span>
                       <span aria-hidden="true" className="text-[var(--text-muted)]">→</span>
                     </button>
+                    <Favorite shelf={shelf} item={ex} />
                   </li>
                 ))}
               </ul>
             )}
+            {shownExercises.length > visibleCount && <button type="button" className="training-action min-h-11 w-full rounded-xl"
+              onClick={() => showCount(n => n + 150)}>{t("picks.more")}</button>}
           </section>
         ) : screen.kind === "progress" ? (
           (() => {
@@ -1121,6 +1138,11 @@ export function OfflineAppShell() {
                   <h1 className="text-2xl font-semibold tracking-tight">{t("nav.progress")}</h1>
                   <p className="mt-1 text-sm text-[var(--text-muted)]">{t("progress.intro")}</p>
                 </header>
+                <TrainingInsights
+                  logs={localLogs(workouts, ownerId, timeZone, exerciseById, dashboard)}
+                  today={localDay(new Date(), timeZone)} muscles={muscles}
+                  showOffline={workoutId => setScreen({ kind: "recap", workoutId, backTo: "progress" })}
+                />
 
                 {exercises.length > 0 ? (
                   <label className="block space-y-1.5">
@@ -1446,6 +1468,20 @@ export function OfflineAppShell() {
                 </dl>
               </section>
             </div>
+
+            <TrainingCalendar
+              owner={ownerId} zone={timeZone} initialDay={localDay(new Date(), timeZone)}
+              busy={Boolean(activeWorkout)} routines={routines}
+              sessions={workouts.flatMap(w => w.ended_at && w.owner_id === ownerId ? [{
+                id: w.id, title: w.title, routineId: w.routine_id, endedAt: new Date(w.ended_at).toISOString(), day: localDay(new Date(w.ended_at), timeZone),
+              }] : [])}
+              startOffline={async id => {
+                const routine = routines.find(r => r.id === id);
+                if (!routine || activeWorkout || !store) throw Error("routine_unavailable");
+                await handleStartRoutine(routine);
+              }}
+              showOffline={workoutId => setScreen({ kind: "recap", workoutId, backTo: "home" })}
+            />
 
             {/* Quick start routines */}
             <section className="space-y-3">
@@ -1916,6 +1952,7 @@ export function OfflineAppShell() {
 }
 
 function OfflineWorkoutDetail({
+  previous,
   workout,
   actions,
   pending,
@@ -1929,6 +1966,7 @@ function OfflineWorkoutDetail({
   actions: React.ReactNode;
   pending: boolean;
   isGuest: boolean;
+  previous: ReturnType<typeof previousSession>;
   earnedRecords: LocalEarnedRecord[];
   timeZone: string;
   onBack: () => void;
@@ -2005,6 +2043,9 @@ function OfflineWorkoutDetail({
         </div>
       </dl>
 
+      <SessionHighlights stats={stats} previous={previous} awards={earnedRecords.map(r => ({
+        id: r.templateId, title: r.exerciseTitle, category: r.category, value: r.value,
+      }))} />
       {actions}
 
       {workout.notes ? (
