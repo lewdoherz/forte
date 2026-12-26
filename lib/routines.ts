@@ -264,38 +264,37 @@ async function insertExercises(
 ) {
   const supersetKeys = normaliseSupersetKeys(exercises);
 
-  for (const [i, ex] of exercises.entries()) {
-    const row = await trx
-      .insertInto("routine_exercise")
-      .values({
-        routine_id: routineId,
-        template_id: ex.template_id,
-        position: i,
-        superset_key: supersetKeys[i],
-        rest_seconds: ex.rest_seconds ?? null,
-        notes: ex.notes ?? null,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    for (const [j, s] of ex.sets.entries()) {
-      await trx
-        .insertInto("routine_set")
-        .values({
-          routine_exercise_id: row.id,
-          position: j,
-          set_type: s.set_type,
-          reps: s.reps ?? null,
-          rep_range_start: null,
-          rep_range_end: null,
-          weight_kg: s.weight_kg ?? null,
-          duration_seconds: s.duration_seconds ?? null,
-          distance_meters: s.distance_meters ?? null,
-          custom_metric: null,
-          metrics: s.metrics ?? {},
-        })
-        .execute();
-    }
+  if (!exercises.length) return;
+  // A multi-routine import can contain thousands of sets. Map by position
+  // rather than assuming RETURNING follows insertion order.
+  const rows = await trx.insertInto("routine_exercise")
+    .values(exercises.map((ex, position) => ({
+      routine_id: routineId,
+      template_id: ex.template_id,
+      position,
+      superset_key: supersetKeys[position],
+      rest_seconds: ex.rest_seconds ?? null,
+      notes: ex.notes ?? null,
+    })))
+    .returning(["id", "position"])
+    .execute();
+  const sets = rows.flatMap((row) =>
+    exercises[row.position].sets.map((s, position) => ({
+      routine_exercise_id: row.id,
+      position,
+      set_type: s.set_type,
+      reps: s.reps ?? null,
+      rep_range_start: null,
+      rep_range_end: null,
+      weight_kg: s.weight_kg ?? null,
+      duration_seconds: s.duration_seconds ?? null,
+      distance_meters: s.distance_meters ?? null,
+      custom_metric: null,
+      metrics: s.metrics ?? {},
+    })),
+  );
+  for (let i = 0; i < sets.length; i += 500) {
+    await trx.insertInto("routine_set").values(sets.slice(i, i + 500)).execute();
   }
 }
 
@@ -400,23 +399,30 @@ async function assertFolderOwned(
 }
 
 export async function createRoutine(db: Kysely<Database>, userId: string, input: RoutineInput) {
-  return db.transaction().execute(async (trx) => {
-    await assertExercisesVisible(trx, userId, input.exercises.map((e) => e.template_id));
-    const folderId = await assertFolderOwned(trx, userId, input.folder_id);
-    const routine = await trx
-      .insertInto("routine")
-      .values({
-        owner_id: userId,
-        folder_id: folderId,
-        title: input.title,
-        notes: input.notes ?? null,
-        position: input.position ?? 0,
-      })
-      .returningAll()
-      .executeTakeFirstOrThrow();
-    await insertExercises(trx, routine.id, input.exercises);
-    return routine;
-  });
+  return db.transaction().execute((trx) => createRoutineInTransaction(trx, userId, input));
+}
+
+/** Also used when custom exercises and several routines must commit together. */
+export async function createRoutineInTransaction(
+  trx: Transaction<Database>,
+  userId: string,
+  input: RoutineInput,
+) {
+  await assertExercisesVisible(trx, userId, input.exercises.map((e) => e.template_id));
+  const folderId = await assertFolderOwned(trx, userId, input.folder_id);
+  const routine = await trx
+    .insertInto("routine")
+    .values({
+      owner_id: userId,
+      folder_id: folderId,
+      title: input.title,
+      notes: input.notes ?? null,
+      position: input.position ?? 0,
+    })
+    .returningAll()
+    .executeTakeFirstOrThrow();
+  await insertExercises(trx, routine.id, input.exercises);
+  return routine;
 }
 
 /**

@@ -2,4 +2,18 @@
 <resources>
     <string name="load_error">forte 无法加载，请检查网络连接后重试。</string>
     <string name="retry">重试</string>
+    <string name="family_title">家庭访问</string>
+    <string name="family_message">请输入 forte.lewsherz.org 的家庭访问密码，然后登录你的 Forte 账户。</string>
+    <string name="family_retry">密码有误。请重试 forte.lewsherz.org 的家庭访问密码。</string>
+    <string name="family_password">家庭访问密码</string>
+    <string name="work_offline">离线使用</string>
+    <string name="connect">连接</string>
+    <string name="no_network">请先连接互联网。</string>
+    <string name="gateway_failed">访问失败。你可以继续离线训练，稍后再试。</string>
+    <string name="previous_workouts">旧版训练记录</string>
+    <string name="rest_countdown">休息计时器</string>
+    <string name="rest_finished">休息结束</string>
+    <string name="rest_ready">可以开始下一组了</string>
+    <string name="preview_email_only">请在 Forte 预览版中使用邮箱登录。</string>
+    <string name="routine_file_error">无法打开或保存训练计划文件，请重试。</string>
 </resources>

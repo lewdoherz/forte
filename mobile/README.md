@@ -1,10 +1,62 @@
 # forte native hosted shells
 
-These native HTTPS shells load https://forte-delta.vercel.app, not a bundled Next.js server. Android uses WebView; iPhone and iPad use WKWebView. Native version 1.1.0/build 2 is independent of the web package version. The lowercase f launcher monogram follows the web mark.
+## Routine files
+
+While signed in and online, open **Workout → Manage routines** to import
+or export Forte JSON. Choose a version 1 `.forte.json` file and confirm
+the selected titles. Android uses the system document picker. iOS uses
+the WebView file input and the Files export sheet. No broad storage
+permission is required. Older shells can use the hosted site in a browser.
+The hosted importer also handles custom exercises. Shared links can be
+saved from the public preview after signing in. Once synced, the copies
+are available for offline training.
+
+### Android compatibility with older servers
+
+On servers without file controls, Android offers **Import routines** for
+built-in exercises only. Check the displayed account and tap **Import selected**.
+The app matches catalog slugs and types against the signed-in user's
+library and adds copies to the default folder through existing sync. It skips
+equivalent routines and rejects invalid files. The server saves each
+routine separately. If a request is interrupted, reopen the file to check
+which routines were saved before retrying. No workout history is imported.
+When the hosted file control is present, it takes precedence.
+
+Run `node mobile/verification/catalog-import.mjs` for browser checks against
+an isolated fixture. An optional local routine file path exercises a real
+export in the same fixture without contacting a server.
+
+### Build metadata
+
+The combined Android candidate is 1.3.0-integration.2 build 12. It follows
+1.3.0-integration.1 build 11 with the same application ID and signing identity.
+iOS metadata remains at 1.2.3 build 7. The default host is https://forte.lewsherz.org.
+Both platforms include the offline training shell. The web server and database
+run separately. The mobile workflow on `integration/forte` builds only Android.
+
+The hosted service must acknowledge `workoutDiscards` for signed-in offline discards to finish syncing. An older server leaves them pending. See [offline logging and verification](../docs/offline-logging.md#v130-local-implementation-and-regression-checks).
+
+## Hong Kong transition
+
+1. **Connect** uses the family password at the private gateway. The app supplies the gateway username. Sign in to Forte separately using your Hong Kong account. The shell keeps the family password in memory for this session and the same-host native sign-in exchange. Do not put passwords into host settings, URLs, JavaScript or build configuration.
+2. **Work offline** opens the bundled training app. You can also launch it in airplane mode. To return to the gateway after declining the prompt, use **Connect** when you have internet access.
+3. **Previous workouts** on the offline screen lets upgraded installations review device-local guest workouts from the v1.2.2 host. This view is read-only. It does not import workouts, open an account database, resume an old draft or contact Vercel. A new Hong Kong account cannot claim the previous server’s account data. Preserve the old installation and server recovery options until any outstanding private work has been reconciled.
+
+Install an upgrade over an existing Android installation only after checking the package and original signing certificate. Never uninstall, clear storage or use a locally signed debug build to replace the published app. For a pre-release test, use disposable data and an isolated emulator. Verify an offline cold launch both before and after a successful online sign-in, delayed password entry, cancellation, session expiry, reconnect and database row counts after retries. Run `node mobile/verification/previous-workouts.mjs` with Playwright Chromium installed to check the bilingual guest reader.
 
 ## Localization
 
 Native load, retry and authentication-error strings use Android `values`/`values-zh-rCN` and iOS `en.lproj`/`zh-Hans.lproj` platform resources. The device locale selects these strings. The shared web UI has its own EN/zh-CN language setting; changing it does not change the native fallback language.
+
+## Local design preview
+
+Forte Preview on Android is a separate package (`com.lewdoherz.forte.roadmap`). It uses the local debug signing identity, disables WebView debugging and reserves the live `forte://auth/callback` handler for regular Forte. Use email sign-in in Preview. The regular app, its account store and its pending changes stay separate.
+
+On a fresh launch with the family host, Preview starts in the embedded training app. **Connect** opens the hosted site, whose design can differ until a web deployment. Preview authentication uses the selected server. While connected to a real account, changes can synchronize to that account. Use a disposable test environment for write tests.
+
+After changing the web UI or sync logic, regenerate the offline package before building either platform. Use the intended `NEXT_PUBLIC_MEDIA_BASE_URL`, build with `bun run build --webpack`, then run `bun run scripts/build-mobile-bundle.ts --skip-next-build` from the repo root. Keep the font license with the static files. Run `bun run verify:recovery`, `bun run verify:service-worker` and `bun run verify:mobile-bundle` in addition to the normal tests. The bundle check opens both packaged HTML files in a fresh Chromium profile with network requests intercepted. It checks the local typeface, exercise picker and workout recovery after reloading. The iOS catalog handler is simulated. Native acceptance still requires WKWebView and a device or simulator.
+
+From `mobile/android`, run `gradlew.bat :app:assemblePreview :app:testPreviewUnitTest` on Windows or `sh ./gradlew :app:assemblePreview :app:testPreviewUnitTest` on macOS or Linux. Check the package ID and signer before installing `app/build/outputs/apk/preview/app-preview.apk`. Never use it as an update to regular Forte.
 
 ## Android personal installation
 
@@ -49,7 +101,7 @@ SDK setup installs current `platform-tools`, not Google's retired `tools` packag
 - `forte-ios-simulator-release`: unsigned Release simulator app ZIP.
 - `forte-ios-device-release-UNSIGNED-NOT-INSTALLABLE`: unsigned Release device app ZIP, not an IPA.
 - `forte-ios-build-logs`: Xcode build logs.
-- `forte-ios-sign-in-smoke`: booted Simulator installation/launch, screenshots and OCR evidence of the actual Email/Password sign-in screen. A Retry/error screen does not pass.
+- `forte-ios-sign-in-smoke` checks the family prompt and both actions for Hong Kong. Custom deployments still require the hosted email and password screen. No family password is supplied to CI. A Retry/error screen fails.
 
 The simulator smoke is not authentication, workout, keyboard, physical-device or App Store verification. Consult the release notes for the jobs and runtime checks that actually succeeded for a particular commit.
 
@@ -58,9 +110,19 @@ The simulator smoke is not authentication, workout, keyboard, physical-device or
 - Cookies and website data persist in private app storage; there is no native account database or token-bearing JavaScript bridge. Android disables backups/device transfers and third-party cookies.
 - Only the configured HTTPS origin remains inside the shell. Other HTTPS links open externally; unsafe schemes, credential-bearing URLs, HTTP/mixed content and Android file/content access are rejected. TLS failures are never bypassed. The custom auth callback is state/PKCE-bound, not a general navigation bypass.
 - Native safe-area/keyboard layout excludes system bars and the software keyboard. Android system Back uses AndroidX `OnBackPressedDispatcher`; activity recreation retains a same-origin route. iOS supports back gestures. Load/server/process failures offer a generic Retry without exposing credentials.
-- Existing account-scoped web offline storage/sync is shared. A fresh installation still requires connectivity; service-worker behavior must be tested on each embedded engine.
+- The bundled offline app and hosted site share account-scoped storage within each origin. A fresh install supports guest training offline. Account authentication and synchronization require connectivity.
 - Changing deployment changes the storage origin. Sign-out revokes the web session and clears private web data. Uninstalling removes local data but does not revoke a server session.
-- No native camera, location, storage permissions, notifications, payments or general browser download manager are added.
+- Rest notifications use the native timer bridge. The gateway and archive add no permissions.
+
+## Android rest alerts
+
+The native alarm, WebView and countdown share a single expiry decision. A new set, a deadline adjustment or a change in alert preferences replaces the scheduled callback. Skip invalidates it. The completion notification uses the existing sound and vibration channels, clears on tap and expires after one minute.
+
+On Xiaomi-family phones a visible workout can also start a silent notification countdown for rests of up to ten minutes. This addresses delayed alarm broadcasts seen while HyperOS froze the app. The non-exported service uses `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE` and `WAKE_LOCK`. Its partial CPU lock covers the rest with one second of timeout margin. It never turns on the screen. The normal system alarm remains scheduled if the service cannot start, the process exits or the rest exceeds ten minutes. No battery restriction changes are required by the code.
+
+From `mobile/android`, run `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`. From the repository root, run `bun run scripts/verify-rest-countdown.ts`. These checks do not establish physical delivery.
+
+For device acceptance, use a matching signed build and a fresh test draft. Verify both Home then lock and direct lock in airplane mode. Compare the scheduled deadline with the `ForteRest` event, Android notification 4102 and actual sound and vibration. Check the four output combinations, +15s, Skip and no replay at unlock. Confirm the quiet countdown notification (4105), service and wake lock disappear on expiry or cancellation. Keep account details and raw phone logs out of the repository.
 
 ## Workout verification evidence
 

@@ -1,5 +1,5 @@
 plugins { id 'com.android.application' }
-def origin = providers.gradleProperty('forteOrigin').getOrElse('https://forte-delta.vercel.app')
+def origin = providers.gradleProperty('forteOrigin').getOrElse('https://forte.lewsherz.org')
 def uri = new URI(origin)
 if (uri.scheme != 'https' || !uri.host || uri.rawUserInfo || uri.rawQuery || uri.rawFragment || !(uri.path in ['', '/']) || (uri.port != -1 && uri.port != 443)) {
     throw new GradleException('forteOrigin must be an HTTPS origin without credentials, path, query, or nonstandard port')
@@ -17,8 +17,9 @@ android {
         applicationId 'com.lewdoherz.forte'
         minSdk 30
         targetSdk 36
-        versionCode 6
-        versionName '1.2.2'
+        versionCode 12
+        versionName '1.3.0-integration.2'
+        manifestPlaceholders = [forteName: 'forte', forteCallback: 'forte']
         buildConfigField 'String', 'FORTE_ORIGIN', '"' + origin + '"'
     }
     buildFeatures { buildConfig true }
@@ -34,6 +35,16 @@ android {
     }
     buildTypes {
         release { signingConfig signingConfigs.release }
+        // Local UI preview lives alongside the signed app. Keep the live
+        // sign-in callback and release keystore out of this variant.
+        preview {
+            applicationIdSuffix '.roadmap'
+            versionNameSuffix '-test'
+            manifestPlaceholders = [forteName: 'Forte Preview', forteCallback: 'forte-preview']
+            signingConfig signingConfigs.debug
+            debuggable false
+            matchingFallbacks = ['debug']
+        }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     androidResources {
@@ -52,6 +63,7 @@ def prepareOfflineAssets = tasks.register('prepareOfflineAssets', Sync) {
     def publicDir = new File(repoRoot, 'public')
     into layout.buildDirectory.dir('generated/offline-assets/www')
     from(new File(offlineDist, 'android/offline-app.html'))
+    from(new File(repoRoot, 'mobile/previous-workouts.html'))
     from(new File(offlineDist, '_next/static')) { into 'next-static' }
     from(new File(publicDir, 'offline-catalog.json'))
     from(new File(publicDir, 'exercise-media/thumbnails')) { into 'exercise-media/thumbnails' }
@@ -72,6 +84,7 @@ tasks.named('preBuild') {
 dependencies {
     implementation 'androidx.activity:activity:1.10.1'
     implementation 'androidx.browser:browser:1.8.0'
+    testImplementation 'junit:junit:4.13.2'
 }
 gradle.taskGraph.whenReady { graph ->
     if (graph.allTasks.any { it.project == project && it.name.toLowerCase().contains('release') } && !signingReady) {

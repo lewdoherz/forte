@@ -1,11 +1,19 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
+import localFont from "next/font/local";
 import "./globals.css";
 import { ServiceWorkerRegister } from "@/components/service-worker-register";
 import { I18nProvider } from "@/lib/i18n/context";
 import { getI18n, htmlLang } from "@/lib/i18n/server";
 import { isThemePreference, THEME_BOOTSTRAP_SCRIPT, THEME_COOKIE } from "@/lib/theme";
+
+const dmSans = localFont({
+  src: "./dm-sans.woff2",
+  weight: "100 1000",
+  display: "swap",
+  variable: "--font-dm-sans",
+});
 
 /**
  * The language and appearance for the document are resolved here on the server
@@ -24,7 +32,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#0d1512",
+  themeColor: "#101423",
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
@@ -36,6 +44,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html
       lang={htmlLang(locale)}
+      className={dmSans.variable}
       data-theme={initialDataTheme}
       data-theme-preference={themePreference}
       suppressHydrationWarning
@@ -43,7 +52,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP_SCRIPT }} />
       </head>
-      <body className="min-h-screen bg-zinc-50 text-zinc-900 antialiased">
+      <body className="min-h-screen antialiased">
         <I18nProvider locale={locale} messages={messages}>
           {children}
         </I18nProvider>

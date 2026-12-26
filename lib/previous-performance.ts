@@ -1,6 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import type { Database } from "./db";
 import type { WorkoutSet } from "@/schema/types";
+import { summarizeSession, type ProgressionSession } from "./progression";
 
 /**
  * "Last time you did this" — the values the logger offers alongside each set
@@ -33,6 +34,8 @@ export interface PreviousPerformance {
   sets: PreviousSetValues[];
   /** Latest valid completed candidates per set type/metric, for empty defaults. */
   fallbackSets?: PreviousSetValues[];
+  /** Optional for compatibility with offline catalogs saved by older builds. */
+  progression?: ProgressionSession[];
 }
 
 /**
@@ -154,6 +157,38 @@ export async function getPreviousPerformances(
     if (seen.has(key)) continue;
     seen.add(key);
     performances.get(row.template_id)?.fallbackSets?.push(row);
+  }
+  // Keep progression separate from the index-aligned Previous column. Rank
+  // distinct workouts, not sets or repeated occurrences of a template.
+  if (performances.size) {
+    const history = db.selectFrom("workout_exercise as we")
+      .innerJoin("workout as w", "w.id", "we.workout_id")
+      .innerJoin("workout_set as ws", "ws.workout_exercise_id", "we.id")
+      .where("w.owner_id", "=", userId)
+      .where("w.ended_at", "is not", null)
+      .where("we.template_id", "in", [...performances.keys()])
+      .where("ws.set_type", "in", ["normal", "failure"])
+      .select([
+        "we.template_id", "w.id as workout_id", "w.started_at", "ws.completed_at",
+        "ws.reps", "ws.set_type", "ws.weight_kg",
+        sql<WorkoutSet["metrics"]>`jsonb_build_object('forte_target', ws.metrics -> 'forte_target')`.as("metrics"),
+        sql<number>`dense_rank() over (partition by we.template_id order by w.started_at desc, w.id desc)`.as("session_rank"),
+      ]).as("history");
+    const recent = await db.selectFrom(history).selectAll()
+      .where("session_rank", "<=", 2).orderBy("session_rank", "asc").execute();
+    const grouped = new Map<string, typeof recent>();
+    for (const row of recent) {
+      const key = row.template_id + ":" + row.workout_id;
+      const group = grouped.get(key);
+      if (group) group.push(row);
+      else grouped.set(key, [row]);
+    }
+    for (const group of grouped.values()) {
+      const { template_id, workout_id, started_at } = group[0];
+      const summary = summarizeSession(workout_id, started_at, group);
+      const performance = performances.get(template_id);
+      if (performance && summary) (performance.progression ??= []).push(summary);
+    }
   }
   return performances;
 }

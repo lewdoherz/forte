@@ -1,5 +1,6 @@
 "use client";
 
+import { ForteWordmark } from "@/components/forte-mark";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { RoutineFolder, RoutineTree } from "@/schema/types";
 import type { LoggedWorkout } from "@/lib/workout-sync";
@@ -54,8 +55,12 @@ import { ExerciseThumbnail } from "@/components/exercise-media";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { RoutineEditor } from "@/components/routine-editor";
 import { WorkoutLogger } from "@/components/workout-logger";
+import { WorkoutReuseActions } from "@/components/workout-reuse-actions";
+import { planFromWorkout, repeatWorkoutDraft, type WorkoutPlan } from "@/lib/workout-reuse";
 
 type PrimaryTab = "home" | "workout" | "profile";
+
+type RecapScreen = { kind: "recap"; workoutId: string; backTo: PrimaryTab | "history" };
 
 type AppScreen =
   | { kind: "tab"; tab: PrimaryTab }
@@ -65,8 +70,19 @@ type AppScreen =
   | { kind: "settings" }
   | { kind: "exerciseDetail"; exerciseId: string; initialTab?: "how-to" | "statistics" | "history"; backTo: PrimaryTab | "exercises" | "progress" | "recap"; backWorkoutId?: string }
   | { kind: "logger"; workout: LoggedWorkout }
-  | { kind: "routineEditor"; routine?: RoutineTree; initialFolderId?: string | null }
-  | { kind: "recap"; workoutId: string; backTo: PrimaryTab | "history" };
+  | { kind: "routineEditor"; routine?: RoutineTree; initialFolderId?: string | null; seed?: WorkoutPlan; returnTo?: RecapScreen }
+  | RecapScreen;
+
+// A service-worker fallback runs at the original hosted URL. Once a
+// one-off action finishes, reloading must not reopen a deleted session or
+// recreate a prefilled editor, even if the network is available again.
+function clearOfflineActionPath() {
+  const { pathname, search } = window.location;
+  if (pathname.startsWith("/workouts/") || pathname === "/routines/new" ||
+      (pathname === "/offline-app" && new URLSearchParams(search).has("resume"))) {
+    window.history.replaceState(window.history.state, "", "/offline-app");
+  }
+}
 
 function initialScreenFromPath(): AppScreen {
   if (typeof window === "undefined") return { kind: "tab", tab: "home" };
@@ -214,9 +230,20 @@ export function OfflineAppShell() {
 
         // Deep link directly into a specific workout or exercise if launched on that URL.
         const path = window.location.pathname;
+        const query = new URLSearchParams(window.location.search);
+        if (path === "/routines/new" && query.has("fromWorkout")) {
+          const source = wList.find(w => w.id === query.get("fromWorkout") && w.owner_id === targetOwner);
+          const seed = source && planFromWorkout(source);
+          if (source && seed) {
+            setScreen({ kind: "routineEditor", seed, returnTo: { kind: "recap", workoutId: source.id, backTo: "history" } });
+            setLoading(false);
+            return;
+          }
+        }
         const workoutMatch = /^\/workouts\/([0-9a-f-]{36})$/i.exec(path);
-        if (workoutMatch) {
-          const found = wList.find((w) => w.id === workoutMatch[1]);
+        const workoutId = workoutMatch?.[1] ?? (path === "/offline-app" ? query.get("resume") : null);
+        if (workoutId) {
+          const found = wList.find((w) => w.id === workoutId && w.owner_id === targetOwner);
           if (found) {
             setScreen(
               found.ended_at === null
@@ -325,8 +352,10 @@ export function OfflineAppShell() {
 
   const recentExerciseIds = useMemo(() => computeRecentExerciseIds(workouts, 12), [workouts]);
   const mergedPrevious = useMemo(
-    () => mergeLocalPreviousPerformances(catalog?.previousPerformances, workouts),
-    [catalog?.previousPerformances, workouts],
+    () => mergeLocalPreviousPerformances(
+      catalog?.profile.id === ownerId ? catalog.previousPerformances : undefined, workouts, ownerId,
+    ),
+    [catalog, workouts, ownerId],
   );
   const dashboard = useMemo(
     () => computeLocalDashboardSummary(workouts, exercises, locale, timeZone),
@@ -513,7 +542,9 @@ export function OfflineAppShell() {
             });
           }}
           onDiscardedLocally={() => {
+            clearOfflineActionPath();
             void reloadLocalState(store, ownerId).then(() => {
+              if (navigator.onLine && ownerId !== LOCAL_GUEST_OWNER) void attemptSync(store, ownerId);
               setScreen({ kind: "tab", tab: "workout" });
             });
           }}
@@ -706,7 +737,7 @@ export function OfflineAppShell() {
               onClick={() => setScreen({ kind: "tab", tab: "home" })}
               className="inline-flex min-h-10 items-center text-lg font-semibold tracking-tight"
             >
-              {t("common.appName")}
+              <ForteWordmark name={t("common.appName")} />
             </button>
             <span
               className={`truncate rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -749,7 +780,7 @@ export function OfflineAppShell() {
               type="button"
               onClick={() => setScreen({ kind: "settings" })}
               aria-label={t("nav.settings")}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-[var(--accent-soft-bg)] text-[var(--accent-text)] hover:bg-[var(--bg-surface-hover)]"
             >
               <NavigationIcon name="settings" className="h-5 w-5" />
             </button>
@@ -821,14 +852,19 @@ export function OfflineAppShell() {
               muscles={muscles}
               equipment={equipment}
               initial={screen.routine}
+              seed={screen.seed}
               folders={folders}
               initialFolderId={screen.initialFolderId}
               recentExerciseIds={recentExerciseIds}
               workouts={completedWorkouts}
               timeZone={timeZone}
-              onCancel={() => setScreen({ kind: "tab", tab: "workout" })}
+              onCancel={() => {
+                if (screen.seed) clearOfflineActionPath();
+                setScreen(screen.returnTo ?? { kind: "tab", tab: "workout" });
+              }}
               onSaveOverride={async (input) => {
-                const saved = await saveRoutineOffline(store, ownerId, input, catalog);
+                const saved = await saveRoutineOffline(store, ownerId, input, catalog, screen.seed);
+                if (screen.seed) clearOfflineActionPath();
                 await reloadLocalState(store, ownerId);
                 if (navigator.onLine && !isGuest) {
                   void attemptSync(store, ownerId);
@@ -855,10 +891,27 @@ export function OfflineAppShell() {
                 </div>
               );
             }
+            const plan = planFromWorkout(workout);
             return (
               <OfflineWorkoutDetail
                 workout={workout}
+                actions={plan && <WorkoutReuseActions key={workout.id} workout={workout} offline={{
+                  repeat: async () => {
+                    const draft = repeatWorkoutDraft(workout, ownerId);
+                    if (!draft) return null;
+                    const result = await store.queueRepeat(draft);
+                    await reloadLocalState(store, ownerId);
+                    if (result.id === draft.id) setScreen({ kind: "logger", workout: result });
+                    return { id: result.id, active: result.id !== draft.id };
+                  },
+                  resume: (id) => {
+                    const current = workouts.find((item) => item.id === id && !item.ended_at);
+                    if (current) setScreen({ kind: "logger", workout: current });
+                  },
+                  createRoutine: () => setScreen({ kind: "routineEditor", seed: plan, returnTo: screen }),
+                }} />}
                 pending={isGuest || pendingWorkoutSet.has(workout.id)}
+                isGuest={isGuest}
                 earnedRecords={dashboard.earnedByWorkoutId.get(workout.id) ?? []}
                 timeZone={timeZone}
                 onBack={() =>
@@ -1298,14 +1351,14 @@ export function OfflineAppShell() {
                     {t(activeWorkout ? "dashboard.hero.bodyActive" : "dashboard.hero.bodyIdle")}
                   </p>
                 </div>
-                <div className="mt-5 flex flex-wrap items-center gap-3">
+                <div className="mt-5 flex flex-wrap items-center gap-2">
                   {activeWorkout ? (
                     <button
                       type="button"
                       onClick={() => setScreen({ kind: "logger", workout: activeWorkout })}
                       className="training-action inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-bold"
                     >
-                      {t("dashboard.hero.resume")} →
+                      {t("dashboard.hero.resume")} <span aria-hidden="true">→</span>
                     </button>
                   ) : (
                     <button
@@ -1313,7 +1366,7 @@ export function OfflineAppShell() {
                       onClick={() => void handleStartEmpty()}
                       className="training-action inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-sm font-bold"
                     >
-                      {t("dashboard.hero.startEmpty")} →
+                      {t("dashboard.hero.startEmpty")} <span aria-hidden="true">→</span>
                     </button>
                   )}
                   <button
@@ -1334,23 +1387,19 @@ export function OfflineAppShell() {
                     {dashboard.activityDays[0]?.label} – {dashboard.activityDays[6]?.label}
                   </span>
                 </div>
-                <ol className="mt-3 grid grid-cols-7 gap-1">
+                <ol aria-label={t("dashboard.activity.listLabel")} className="mt-3 grid grid-cols-7 gap-1">
                   {dashboard.activityDays.map((day) => (
                     <li
                       key={day.date.toISOString()}
-                      className={`flex flex-col items-center rounded-lg py-1.5 ${
-                        day.today ? "bg-[var(--bg-surface-elevated)]" : ""
-                      }`}
+                      aria-current={day.today ? "date" : undefined}
+                      data-trained={day.count > 0}
+                      className="forte-day flex min-w-0 flex-col items-center rounded-lg py-1.5"
                     >
                       <span className="text-[10px] font-medium text-[var(--text-muted)]">
                         {day.weekday}
                       </span>
                       <span
-                        className={`mt-1.5 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
-                          day.count > 0
-                            ? "bg-[var(--accent)] text-[var(--accent-fg)]"
-                            : "bg-[var(--bg-canvas)] text-[var(--text-muted)]"
-                        }`}
+                        className="forte-day-count mt-1.5 flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold tabular-nums"
                       >
                         {day.count > 0 ? formatNumber(locale, day.count) : "–"}
                       </span>
@@ -1360,7 +1409,7 @@ export function OfflineAppShell() {
                     </li>
                   ))}
                 </ol>
-                <dl className="mt-4 grid grid-cols-4 gap-2 border-t border-[var(--border-subtle)] pt-3 text-center">
+                <dl className="forte-week mt-4 grid grid-cols-4 gap-2 border-t border-[var(--border-subtle)] pt-3 text-center">
                   <div>
                     <dt className="text-[11px] text-[var(--text-muted)]">
                       {t("dashboard.metric.workouts")}
@@ -1381,7 +1430,7 @@ export function OfflineAppShell() {
                     <dt className="text-[11px] text-[var(--text-muted)]">
                       {t("dashboard.metric.volume")}
                     </dt>
-                    <dd className="mt-0.5 text-sm font-semibold tabular-nums">
+                    <dd className="mt-0.5 text-base font-semibold tabular-nums">
                       {formatNumber(locale, Math.round(dashboard.weekTotals.volumeKg))}{" "}
                       {t("common.unit.kg")}
                     </dd>
@@ -1833,7 +1882,7 @@ export function OfflineAppShell() {
       {/* Persistent 3-tab Bottom Navigation matching Forte's online BottomNav */}
       <nav
         aria-label={t("nav.primary")}
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--nav-backdrop)] pb-[var(--app-safe-bottom)] pl-[var(--app-safe-left)] pr-[var(--app-safe-right)] backdrop-blur"
+        className="forte-tabs fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border-subtle)] bg-[var(--nav-backdrop)] pb-[var(--app-safe-bottom)] pl-[var(--app-safe-left)] pr-[var(--app-safe-right)] backdrop-blur"
       >
         <ul className="mx-auto grid max-w-md grid-cols-3">
           {(
@@ -1868,14 +1917,18 @@ export function OfflineAppShell() {
 
 function OfflineWorkoutDetail({
   workout,
+  actions,
   pending,
+  isGuest,
   earnedRecords,
   timeZone,
   onBack,
   onOpenExercise,
 }: {
   workout: LoggedWorkout;
+  actions: React.ReactNode;
   pending: boolean;
+  isGuest: boolean;
   earnedRecords: LocalEarnedRecord[];
   timeZone: string;
   onBack: () => void;
@@ -1926,7 +1979,7 @@ function OfflineWorkoutDetail({
         </p>
         {pending ? (
           <p className="mt-2 text-xs text-[var(--warning-text)]">
-            {t("offline.shell.savedLocalFinish")}
+            {t(isGuest ? "offline.shell.guestFinish" : "offline.shell.savedLocalFinish")}
           </p>
         ) : null}
       </header>
@@ -1951,6 +2004,8 @@ function OfflineWorkoutDetail({
           </dd>
         </div>
       </dl>
+
+      {actions}
 
       {workout.notes ? (
         <div className="training-panel rounded-2xl p-4">

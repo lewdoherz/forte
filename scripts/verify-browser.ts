@@ -384,12 +384,36 @@ try {
   check("review can return to editing", await firstSet.getByRole("button", { name: "Undo completed set", exact: true }).isVisible());
   await page.getByRole("button", { name: "Finish", exact: true }).click();
   await review.getByRole("button", { name: "Save workout", exact: true }).click();
-  await page.getByText("Saved to your workout history", { exact: true }).waitFor({ timeout: 30_000 });
-  check("Save opens the read-only completed recap", await page.getByRole("button", { name: "Finish", exact: true }).count() === 0);
-  check("finishing persists the end timestamp", (await localeClient!.query("select ended_at from workout where id=$1", [workoutId])).rows[0]?.ended_at != null);
+  // The offline shell can still own this route after reconnecting. Both recaps
+  // show the sync badge next to the workout title, even when the app bar also
+  // says "Synced". Only the hosted detail has the history confirmation below.
+  const recapHeader = page.locator("header").filter({
+    has: page.getByRole("heading", { name: "Leg Day", exact: true }),
+  });
+  await recapHeader.getByText(/^(?:✓\s*)?Synced$/).waitFor({ timeout: 30_000 });
+  check("Save opens the original workout's read-only recap",
+    page.url() === workoutUrl && await page.getByRole("button", { name: "Finish", exact: true }).count() === 0);
+
+  const metric = (label: string) => page.locator("dl > div")
+    .filter({ has: page.getByText(label, { exact: true }) }).locator("dd").innerText();
+  const expectedVolume = 2 * Number(WORKING_WEIGHT) * Number(WORKING_REPS);
+  check("the recap counts only the two completed sets and their volume",
+    await metric("Completed sets") === "2" && await metric("Volume") === `${expectedVolume.toLocaleString("en-US")} kg`);
+
+  const finished = (await localeClient!.query<{
+    ended_at: Date | null; completed_sets: number; volume: string | null;
+  }>(`select w.ended_at, count(*)::int as completed_sets, sum(ws.weight_kg * ws.reps) as volume
+      from workout w join workout_exercise we on we.workout_id = w.id
+      join workout_set ws on ws.workout_exercise_id = we.id
+      where w.id = $1 and ws.completed_at is not null
+      group by w.id`, [workoutId])).rows[0];
+  check("finishing persists the end timestamp", finished?.ended_at != null);
+  check("the server saved both completed sets and their volume for this workout",
+    finished?.completed_sets === 2 && Number(finished.volume) === expectedVolume);
 
   // ---- history and the record ---------------------------------------------
   await page.goto(`/workouts/${workoutId}`);
+  await recapHeader.getByText("Saved to your workout history", { exact: true }).waitFor({ timeout: 30_000 });
   await page.waitForSelector("text=Duration", { timeout: 20_000 });
   const detail = await text(page);
   check(

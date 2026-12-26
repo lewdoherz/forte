@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>forte</title>
+<style>
+  body { background:#0d1512; color:#eef5ef; font:16px/1.5 system-ui,sans-serif; margin:0; padding:18px; overflow-wrap:anywhere }
+  p { margin:0 0 12px; color:#bac9c1 }
+  details { border-top:1px solid #34463c; padding:12px 0 }
+  summary { color:#d6f077; cursor:pointer; min-height:36px }
+  h3 { font-size:1rem; margin-bottom:4px }
+</style>
+</head>
+<body>
+<p id="scope"></p>
+<main></main>
+<script>
+// Loaded only from the app bundle with the previous origin as its base URL.
+// Do not enumerate databases, inspect account identities, or open a pending vault.
+const zh = navigator.language.toLowerCase().startsWith("zh");
+document.documentElement.lang = zh ? "zh-CN" : "en";
+const t = (en, cn) => zh ? cn : en;
+document.querySelector("#scope").textContent = t(
+  "Read-only guest workouts from the previous app on this device. They stay separate from Hong Kong. Private account data is hidden.",
+  "此处仅显示本机旧版应用中的访客训练记录，只能查看，不会同步到香港服务器。个人账户数据不会显示。"
+);
+const main = document.querySelector("main");
+function add(parent, tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.appendChild(node);
+  return node;
+}
+function readGuestWorkouts() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("forte-local-guest");
+    let absent = false;
+    request.onupgradeneeded = event => {
+      absent = event.oldVersion === 0;
+      request.transaction.abort();
+    };
+    request.onerror = () => absent ? resolve([]) : reject();
+    request.onblocked = () => reject();
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        if (db.version !== 1) throw Error();
+        const tx = db.transaction("workouts", "readonly");
+        const query = tx.objectStore("workouts").getAll();
+        tx.oncomplete = () => resolve(query.result.filter(w => w.owner_id === "local-guest"));
+        tx.onabort = () => reject();
+      } catch { reject(); }
+      finally { db.close(); }
+    };
+  });
+}
+readGuestWorkouts().then(workouts => {
+  if (!workouts.length) add(main, "p", t("No previous guest workouts found.", "未找到旧版访客训练记录。"));
+  for (const workout of workouts.sort((a,b) => new Date(b.started_at) - new Date(a.started_at))) {
+    const card = add(main, "details", "");
+    const draft = workout.ended_at ? "" : t(" · Draft", " · 草稿");
+    add(card, "summary", new Date(workout.started_at).toLocaleString() + " · " + workout.title + draft);
+    if (workout.notes) add(card, "p", workout.notes);
+    for (const exercise of workout.exercises) {
+      add(card, "h3", exercise.template?.title ?? t("Exercise", "动作"));
+      if (exercise.notes) add(card, "p", exercise.notes);
+      for (const set of exercise.sets) {
+        const values = [
+          [set.weight_kg, "kg"], [set.reps, t("reps", "次")], [set.duration_seconds, t("s", "秒")],
+          [set.distance_meters, "m"], [set.rpe, "RPE"]
+        ].filter(([value]) => value != null).map(([value, unit]) => value + " " + unit);
+        add(card, "div", (set.completed_at ? "✓ " : "○ ") + values.join(" · "));
+      }
+    }
+  }
+}).catch(() => add(main, "p", t("Could not read previous guest workouts.", "无法读取旧版访客训练记录。")));
+</script>
+</body>
+</html>

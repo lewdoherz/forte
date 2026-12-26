@@ -91,8 +91,8 @@ function displaySet(set: SharedRoutineSet, position: number): WorkoutSet {
  *
  * Without set targets a recipient could read the routine but not follow it, so
  * each exercise shows its ordered prescription — a set number and the values
- * `formatSetValues` derives from the exercise's own type. There are no controls,
- * links or ids: the token is the whole capability, and the view is output only.
+ * `formatSetValues` derives from the exercise's own type. The optional action
+ * is supplied by the route without exposing any source row ids.
  *
  * The reader's language arrives as a prop rather than from a context: the page
  * resolves it from the same cookie/header as every other route, so the view
@@ -101,9 +101,11 @@ function displaySet(set: SharedRoutineSet, position: number): WorkoutSet {
 export function SharedRoutineView({
   routine,
   muscles,
+  action,
   i18n = DEFAULT_I18N,
 }: {
   routine: SharedRoutine;
+  action?: React.ReactNode;
   /** Muscle vocabulary, in display order; the summary table's names and order. */
   muscles: readonly VocabularyEntry[];
   /** The reader's language; English when a caller has no request scope. */
@@ -123,12 +125,13 @@ export function SharedRoutineView({
   }));
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-10">
+    <main className="training mx-auto max-w-4xl px-4 py-10">
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
           <p className="text-sm text-zinc-500">{t("routines.shared.heading")}</p>
           <h1 className="mt-4 break-words text-2xl font-semibold">{routine.title}</h1>
           {routine.notes ? <p className="mt-3 text-sm text-zinc-600">{routine.notes}</p> : null}
+          {action}
 
           {routine.exercises.length === 0 ? (
             <p className="mt-8 text-zinc-500">{t("routines.detail.noExercises")}</p>

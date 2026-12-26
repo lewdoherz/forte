@@ -8,6 +8,7 @@ import { getI18n } from "@/lib/i18n/server";
 import { startWorkoutFormAction } from "@/lib/workout-actions";
 import { ExerciseThumbnail } from "@/components/exercise-media";
 import { RoutineCardMenu } from "@/components/routine-card-menu";
+import { RoutineFiles } from "@/components/routine-files";
 import { CopyRoutineLinkButton } from "@/components/copy-routine-link";
 import { RoutineSummaryBody } from "@/components/routine-summary-panel";
 
@@ -110,6 +111,9 @@ export default async function RoutineDetailPage({
               <RoutineCardMenu id={routine.id} afterDelete="navigate" />
             </div>
             <CopyRoutineLinkButton routineId={routine.id} />
+            <RoutineFiles exportOnly ownerId={userId} routines={[{
+              id: routine.id, title: routine.title, exercise_count: routine.exercises.length,
+            }]} />
           </section>
 
           <section className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">

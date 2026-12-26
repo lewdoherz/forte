@@ -10,6 +10,8 @@ import type { MessageKey, Translate } from "./i18n";
 import {
   discardWorkout,
   listWorkouts,
+  repeatCompletedWorkout,
+  uuidSchema,
   startEmptyWorkout,
   startWorkout,
   syncWorkoutDocument,
@@ -78,6 +80,14 @@ export async function startWorkoutFormAction(formData: FormData): Promise<void> 
   revalidatePath("/workouts");
   revalidatePath("/", "layout");
   redirect(`/workouts/${id}`);
+}
+
+export async function repeatWorkoutAction(sourceId: string) {
+  const userId = await requireSessionUserId();
+  if (!uuidSchema.safeParse(sourceId).success) return null;
+  const result = await repeatCompletedWorkout(db, userId, sourceId);
+  if (result && !result.active) revalidatePath("/", "layout");
+  return result;
 }
 
 /**

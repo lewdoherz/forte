@@ -38,7 +38,7 @@ export function applyThemeToDocument(preference: ThemePreference): ResolvedTheme
     document.documentElement.dataset.themePreference = preference;
     document.documentElement.style.colorScheme = resolved;
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", resolved === "dark" ? "#0d1512" : "#f4f7f4");
+    if (meta) meta.setAttribute("content", resolved === "dark" ? "#101423" : "#f5f8f6");
   }
   return resolved;
 }
@@ -68,4 +68,4 @@ export function saveThemePreference(preference: ThemePreference): ResolvedTheme 
  * Small inline script run in root layout before hydration so dark/light
  * resolves on the first frame with zero flash, including while offline.
  */
-export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{var p=localStorage.getItem("${THEME_STORAGE_KEY}");if(p!=="system"&&p!=="light"&&p!=="dark"){var m=document.cookie.match(/(?:^|;\\s*)${THEME_COOKIE}=([^;]*)/);p=m&&(m[1]==="system"||m[1]==="light"||m[1]==="dark")?m[1]:"system";}var mq=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)");var apply=function(pref){var r=pref==="light"||pref==="dark"?pref:(mq&&mq.matches?"dark":"light");document.documentElement.dataset.theme=r;document.documentElement.dataset.themePreference=pref;document.documentElement.style.colorScheme=r;var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute("content",r==="dark"?"#0d1512":"#f4f7f4");};apply(p);if(mq&&mq.addEventListener){mq.addEventListener("change",function(){var cur=localStorage.getItem("${THEME_STORAGE_KEY}")||p;if(cur==="system")apply("system");});}}catch(e){}})();`;
+export const THEME_BOOTSTRAP_SCRIPT = `(function(){try{var p=localStorage.getItem("${THEME_STORAGE_KEY}");if(p!=="system"&&p!=="light"&&p!=="dark"){var m=document.cookie.match(/(?:^|;\\s*)${THEME_COOKIE}=([^;]*)/);p=m&&(m[1]==="system"||m[1]==="light"||m[1]==="dark")?m[1]:"system";}var mq=window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)");var apply=function(pref){var r=pref==="light"||pref==="dark"?pref:(mq&&mq.matches?"dark":"light");document.documentElement.dataset.theme=r;document.documentElement.dataset.themePreference=pref;document.documentElement.style.colorScheme=r;var meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.setAttribute("content",r==="dark"?"#101423":"#f5f8f6");};apply(p);if(mq&&mq.addEventListener){mq.addEventListener("change",function(){var cur=localStorage.getItem("${THEME_STORAGE_KEY}")||p;if(cur==="system")apply("system");});}}catch(e){}})();`;

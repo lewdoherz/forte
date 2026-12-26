@@ -22,7 +22,13 @@ Unlike a native install, a browser-installed PWA cannot bundle assets before its
    - `/offline-catalog.json` (all 450 exercises + vocabularies)
    - `/body-heatmap/*` (all 36 muscle heatmap layers)
    - `/audio/rest_chime.wav` (local rest chime)
-   - `/exercise-media/thumbnails/*` (public exercise demonstration illustrations, cached in batches)
+   - `/exercise-media/thumbnails/*` (448 public illustrations, cached in batches after account bootstrap)
 3. If signed in, `OfflineSyncBridge` also populates account-scoped IndexedDB (`forte-offline`) with the user's routine folders, routines, active workout, recent completed workouts (up to 80), and previous performances.
 4. Once warmed, closing the PWA, enabling airplane mode, and launching from the installed icon opens the normal Forte app immediately from cache and IndexedDB without waiting on the network.
-5. Remote MP4 demonstration videos (447 exercises hosted on Vercel Blob, ~187.5 MB total) stream online and automatically fall back to the cached demonstration illustration + body heatmap when offline.
+5. Remote MP4 demonstration videos stream online. Offline, Forte uses the cached illustration where available and the body heatmap.
+
+### Gateway and local verification
+
+Include the root `proxy.ts` and `public/sw.js` in the same web build. The family gateway continues to protect the site. For a warm request to `/offline-app`, the proxy removes cookies and authorization before rendering and adds the `X-Forte-Offline-Shell` response marker. A missing marker, redirect, failed challenge or incomplete script download leaves the previous shell in place. No gateway password is copied into application storage.
+
+Run `bun run scripts/verify-service-worker.ts` for worker isolation and failure checks. With an isolated production build on a loopback port, run `node scripts/verify-gateway-offline.mjs <port>` using Playwright Chromium. This uses disposable browser profiles and a temporary local gateway. It also changes the signed-out locale twice to check the PNG icon routes after layout invalidation. Check the server log for prerender write failures while running with the normal non-root user.

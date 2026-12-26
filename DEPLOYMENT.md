@@ -126,9 +126,13 @@ commands are in [mobile/README.md](mobile/README.md). They load the same deploye
 HTTPS origin and use ordinary web authentication/server actions. The server and
 PostgreSQL are not bundled into an APK or Apple app.
 
-- Default host: `forte-delta.vercel.app`. Android accepts the Gradle property
+- The native candidate defaults to `forte.lewsherz.org`. Android accepts the Gradle property
   `forteOrigin`; Apple uses the Xcode setting `FORTE_HOST`, shared with
   `WKAppBoundDomains`. Changing host changes the cookie/storage origin.
+  The Hong Kong deployment has its own accounts and a family gateway. See
+  [the upgrade and offline checks](mobile/README.md) before distributing a build.
+  The previous Vercel domain is retained for a local, read-only guest view.
+  Any future provider callback registration must use the actual deployment origin.
 - Native social sign-in uses the system browser/auth session, never embedded
   Google authorization. A one-time code bound to the app's SHA-256 PKCE proof,
   platform and pending state returns by `forte://auth/callback`. The app exchanges

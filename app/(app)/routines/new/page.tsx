@@ -4,9 +4,23 @@ import { listRoutineFolders } from "@/lib/routines";
 import { requireSessionUserId } from "@/lib/auth-session";
 import { getI18n } from "@/lib/i18n/server";
 import { RoutineEditor } from "@/components/routine-editor";
+import { notFound } from "next/navigation";
+import { getWorkoutTree, uuidSchema } from "@/lib/workouts";
+import { planFromWorkout } from "@/lib/workout-reuse";
 
-export default async function NewRoutinePage() {
+export default async function NewRoutinePage({ searchParams }: {
+  searchParams: Promise<{ fromWorkout?: string }>;
+}) {
   const userId = await requireSessionUserId();
+  const { fromWorkout } = await searchParams;
+  let seed;
+  if (fromWorkout !== undefined) {
+    if (!uuidSchema.safeParse(fromWorkout).success) notFound();
+    const source = await getWorkoutTree(db, fromWorkout, userId);
+    if (!source) notFound();
+    seed = planFromWorkout(source);
+    if (!seed) notFound();
+  }
   const { t } = await getI18n();
   const [exercises, { muscles, equipment }, folders] = await Promise.all([
     listExercises(db, userId, {}),
@@ -30,7 +44,7 @@ export default async function NewRoutinePage() {
   return (
     <main className="mx-auto max-w-5xl px-4 py-10">
       <h1 className="text-2xl font-semibold">{t("routines.create")}</h1>
-      <RoutineEditor library={library} muscles={muscles} equipment={equipment} folders={folders} />
+      <RoutineEditor library={library} muscles={muscles} equipment={equipment} folders={folders} seed={seed} />
     </main>
   );
 }

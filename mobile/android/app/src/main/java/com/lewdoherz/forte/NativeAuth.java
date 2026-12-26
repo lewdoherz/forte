@@ -24,6 +24,15 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Process-scoped exchange survives Activity recreation; no credentials enter the WebView. */
 final class NativeAuth {
+    static final String FAMILY_ORIGIN = "https://forte.lewsherz.org";
+    static final String FAMILY_USER = "family";
+    private volatile String familyPassword;
+
+    // Only the fixed, non-redirecting native PKCE exchange needs a separate HTTP client.
+    void setFamilyPassword(String password) {
+        if (FAMILY_ORIGIN.equals(BuildConfig.FORTE_ORIGIN)) familyPassword = password;
+    }
+    String familyPassword() { return familyPassword; }
     interface Listener { void finished(boolean success); }
     private static final long LIFETIME_MS = 5 * 60 * 1000;
     private static NativeAuth instance;
@@ -56,7 +65,8 @@ final class NativeAuth {
         String verifier = random();
         String state = random();
         String challenge = encode(MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII)));
-        if (!pending.edit().clear().putString("verifier", verifier).putString("state", state)
+        if (!pending.edit().clear().putString("origin", BuildConfig.FORTE_ORIGIN)
+                .putString("verifier", verifier).putString("state", state)
                 .putLong("created", System.currentTimeMillis()).putLong("elapsed", SystemClock.elapsedRealtime()).commit()) {
             throw new IllegalStateException("Cannot persist authentication state");
         }
@@ -77,7 +87,8 @@ final class NativeAuth {
             String expected = pending.getString("state", ""), verifier = pending.getString("verifier", "");
             long age = System.currentTimeMillis() - pending.getLong("created", 0);
             long elapsed = SystemClock.elapsedRealtime() - pending.getLong("elapsed", -LIFETIME_MS);
-            if (!token(code) || !token(state) || !token(verifier) || age < 0 || age > LIFETIME_MS
+            if (!BuildConfig.FORTE_ORIGIN.equals(pending.getString("origin", null))
+                    || !token(code) || !token(state) || !token(verifier) || age < 0 || age > LIFETIME_MS
                     || elapsed < 0 || elapsed > LIFETIME_MS
                     || !MessageDigest.isEqual(state.getBytes(StandardCharsets.US_ASCII), expected.getBytes(StandardCharsets.US_ASCII))) return false;
             if (!pending.edit().clear().commit()) return false;
@@ -94,6 +105,11 @@ final class NativeAuth {
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
             connection.setRequestMethod("POST");
+            String password = familyPassword;
+            if (FAMILY_ORIGIN.equals(BuildConfig.FORTE_ORIGIN) && password != null) {
+                byte[] credentials = (FAMILY_USER + ":" + password).getBytes(StandardCharsets.UTF_8);
+                connection.setRequestProperty("Authorization", "Basic " + Base64.encodeToString(credentials, Base64.NO_WRAP));
+            }
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Accept", "application/json");
             connection.setDoOutput(true);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ForteMark } from "@/components/forte-mark";
+import { ForteWordmark } from "@/components/forte-mark";
 import { NavigationIcon, PRIMARY_NAV, isNavigationActive, type NavigationIconName } from "@/components/bottom-nav";
 import { useI18n } from "@/lib/i18n/context";
 import type { MessageKey } from "@/lib/i18n";
@@ -22,10 +22,9 @@ export function Sidebar({ displayName }: { displayName: string }) {
   const initial = displayName.charAt(0).toUpperCase() || "?";
 
   return (
-    <aside className="fixed bottom-[var(--app-safe-bottom)] left-[var(--app-safe-left)] top-[var(--app-safe-top)] z-40 hidden w-52 flex-col overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-primary)] sm:flex lg:w-64">
+    <aside className="fixed bottom-[var(--app-safe-bottom)] left-[var(--app-safe-left)] top-[var(--app-safe-top)] z-40 hidden w-52 flex-col overflow-y-auto border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] sm:flex lg:w-64">
       <Link href="/" className="flex min-h-16 items-center gap-2 px-5 py-4">
-        <span className="h-8 w-8 shrink-0 overflow-hidden rounded-md"><ForteMark size={32} /></span>
-        <span className="text-lg font-semibold tracking-tight">{t("common.appName")}</span>
+        <ForteWordmark name={t("common.appName")} />
       </Link>
       {[
         { label: "nav.primary" as const, items: PRIMARY_NAV, primary: true },
@@ -50,7 +49,7 @@ export function Sidebar({ displayName }: { displayName: string }) {
                 className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-[var(--accent-text)] ${
                   active
                     ? "bg-[var(--accent-soft-bg)] text-[var(--accent-text)]"
-                    : "text-[var(--text-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 <NavigationIcon name={icon} className="h-5 w-5 shrink-0" />
@@ -61,7 +60,7 @@ export function Sidebar({ displayName }: { displayName: string }) {
         </nav>
       ))}
       <div className="mt-auto border-t border-[var(--border-subtle)] p-3">
-        <Link href="/account" className="flex min-h-11 min-w-0 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-surface)]">
+        <Link href="/account" className="flex min-h-11 min-w-0 items-center gap-3 rounded-xl px-2 py-2 hover:bg-[var(--bg-surface-hover)]">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--bg-surface-elevated)] text-sm font-semibold">
             {initial}
           </span>

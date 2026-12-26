@@ -61,24 +61,34 @@ const cacheStorage = {
   },
 };
 
-function response(body: string, url: string): Response {
+function response(body: string, url: string, mime = "text/html"): Response {
   const result = new Response(body, {
     status: 200,
-    headers: { "Content-Type": "text/html; charset=utf-8" },
+    headers: { "Content-Type": mime },
   });
-  Object.defineProperty(result, "url", { value: url });
-  const nativeClone = result.clone.bind(result);
-  Object.defineProperty(result, "clone", {
-    value: () => {
-      const clone = nativeClone();
-      Object.defineProperty(clone, "url", { value: url });
-      return clone;
-    },
-  });
-  return result;
+  // Synthetic responses lack a URL. Preserve the simulated network URL
+  // through every cache clone, as the browser does.
+  function withUrl(value: Response): Response {
+    Object.defineProperty(value, "url", { value: url });
+    const clone = value.clone.bind(value);
+    Object.defineProperty(value, "clone", { value: () => withUrl(clone()) });
+    return value;
+  }
+  return withUrl(result);
 }
 
 let offline = false;
+let failure = "";
+// Bun reports "include" for same-origin. Inspect the actual constructor
+// arguments instead of weakening this check when running the suite in Bun.
+const requestOptions = new WeakMap<Request, RequestInit>();
+class WorkerRequest extends Request {
+  constructor(input: RequestInfo | URL, init: RequestInit = {}) {
+    super(input, init);
+    requestOptions.set(this, init);
+  }
+}
+const warmingRequests: Request[] = [];
 let deferredNetwork:
   | { promise: Promise<Response>; resolve: (value: Response) => void }
   | undefined;
@@ -88,13 +98,38 @@ async function networkFetch(input: Request | string): Promise<Response> {
   if (deferredNetwork) return deferredNetwork.promise;
   if (offline) throw new TypeError("offline");
   const pathname = new URL(url).pathname;
+  if (input instanceof Request) warmingRequests.push(input);
   if (pathname === "/offline-app") {
-    return response(
-      `<html><script src="/_next/static/chunks/offline-shell.js"></script><div>offline-shell</div></html>`,
+    if (failure === "401") return new Response("restricted", { status: 401 });
+    const chunk = failure ? "unavailable" : "offline-shell";
+    const shell = response(
+      `<html><link rel="stylesheet" href="/_next/static/css/app.css"><script src="/_next/static/chunks/app/(app)/${chunk}.js"></script><div>${failure || "offline-shell"}</div></html>`,
       url,
     );
+    if (failure !== "unmarked") shell.headers.set("X-Forte-Offline-Shell", "1");
+    if (failure === "redirect") Object.defineProperty(shell, "redirected", { value: true });
+    return shell;
   }
-  return response(`network:${pathname}`, url);
+  if (pathname === "/_next/static/css/app.css") {
+    return response("@font-face{src:url(/_next/static/media/dm-sans.woff2)}", url, "text/css");
+  }
+  if (pathname === "/offline-catalog.json") {
+    const exercises = [
+      { slug: "inverted-row", has_thumbnail: true },
+      { slug: "pull-up", has_thumbnail: true },
+      { slug: "no-image", has_thumbnail: false },
+    ];
+    return response(JSON.stringify({ exercises }), url, "application/json");
+  }
+  if (pathname.endsWith("/unavailable.js")) {
+    if (failure === "interrupted") throw new TypeError("offline");
+    if (failure === "login") return response("<html>Sign in</html>", url);
+  }
+  const types: Record<string, string> = {
+    js: "application/javascript", woff2: "font/woff2", json: "application/json",
+    wav: "audio/wav", png: "image/png", jpg: "image/jpeg",
+  };
+  return response(`network:${pathname}`, url, types[pathname.split(".").pop() ?? ""]);
 }
 
 const self = {
@@ -114,7 +149,7 @@ runInNewContext(source, {
   self,
   caches: cacheStorage,
   fetch: networkFetch,
-  Request,
+  Request: WorkerRequest,
   Response,
   Headers,
   URL,
@@ -222,20 +257,39 @@ const cachedThumb = await dispatchFetch(request(thumbUrl));
 check("a public exercise thumbnail survives offline", (await cachedThumb.response?.text()) === "network:/exercise-media/thumbnails/squat-barbell.jpg");
 offline = false;
 
+warmingRequests.length = 0;
 await dispatchMessage({
   type: "warm-offline-shell",
-  thumbnails: ["/exercise-media/thumbnails/inverted-row.jpg"],
+  thumbnails: [
+    "/exercise-media/thumbnails/inverted-row.jpg",
+    "/exercise-media/thumbnails/custom-draft.jpg",
+    "/exercise-media/thumbnails/no-image.jpg",
+    "/exercise-media/thumbnails/../../api/account",
+    "https://other.example/image.jpg",
+  ],
 });
+check("only listed public illustrations are prefetched, including those missing from the message",
+  warmingRequests.some((r) => r.url.endsWith("/pull-up.jpg")) &&
+  !warmingRequests.some((r) => /custom-draft|no-image/.test(r.url)));
+check("gateway authentication stays on this origin and rejects redirects",
+  warmingRequests.some((r) => r.headers.get("X-Forte-Warm") === "1") &&
+  warmingRequests.every((r) => requestOptions.get(r)?.credentials === "same-origin" && r.redirect === "error" &&
+    r.mode === "same-origin" && new URL(r.url).origin === ORIGIN && !r.url.includes("/api/")));
 offline = true;
 const coldStartRoot = await dispatchFetch(request(`${ORIGIN}/`, "navigate"));
 check(
   "cold launch offline serves the zero-user-data /offline-app shell once warmed",
   (await coldStartRoot.response?.text())?.includes("offline-shell") === true,
 );
-const warmedShellChunk = await dispatchFetch(request(`${ORIGIN}/_next/static/chunks/offline-shell.js`));
+const warmedShellChunk = await dispatchFetch(request(`${ORIGIN}/_next/static/chunks/app/(app)/offline-shell.js`));
 check(
   "warming /offline-app also caches its static JS chunks",
-  (await warmedShellChunk.response?.text()) === "network:/_next/static/chunks/offline-shell.js",
+  (await warmedShellChunk.response?.text()) === "network:/_next/static/chunks/app/(app)/offline-shell.js",
+);
+const warmedFont = await dispatchFetch(request(`${ORIGIN}/_next/static/media/dm-sans.woff2`));
+check(
+  "the offline shell caches local fonts discovered only in the stylesheet",
+  (await warmedFont.response?.text()) === "network:/_next/static/media/dm-sans.woff2",
 );
 const warmedThumb = await dispatchFetch(request(`${ORIGIN}/exercise-media/thumbnails/inverted-row.jpg`));
 check(
@@ -245,7 +299,7 @@ check(
 const warmedCatalog = await dispatchFetch(request(`${ORIGIN}/offline-catalog.json`));
 check(
   "warming /offline-app caches built-in catalog JSON",
-  (await warmedCatalog.response?.text()) === "network:/offline-catalog.json",
+  (await warmedCatalog.response?.json()).exercises.length === 3,
 );
 const warmedHeatmap = await dispatchFetch(request(`${ORIGIN}/body-heatmap/male_front_base.png`));
 check(
@@ -258,6 +312,19 @@ check(
   (await warmedAudio.response?.text()) === "network:/audio/rest_chime.wav",
 );
 offline = false;
+
+for (failure of ["401", "redirect", "unmarked", "interrupted", "login"]) {
+  warmingRequests.length = 0;
+  await dispatchMessage({ type: "warm-offline-shell", thumbnails: ["/exercise-media/thumbnails/new.jpg"] });
+  const current = await cacheStorage.match(ORIGIN + "/offline-app");
+  check(`preserve last complete shell after ${failure}`, (await current?.text())?.includes("<div>offline-shell</div>") === true);
+  if (["401", "redirect", "unmarked"].includes(failure)) {
+    check(`do not request assets after ${failure}`, warmingRequests.length === 1);
+  }
+}
+failure = "";
+check("login HTML was not cached as a script",
+  !(await cacheStorage.match(ORIGIN + "/_next/static/chunks/app/(app)/unavailable.js")));
 
 await dispatchMessage({ type: "clear-private-cache" });
 check("account cleanup deletes private caches", !stores.has("forte-private-v5"));
@@ -274,8 +341,8 @@ await dispatchMessage({ type: "cache-private-route", url: PRIVATE_WORKOUT_URL })
 offline = true;
 const warmedWorkout = await dispatchFetch(request(PRIVATE_WORKOUT_URL, "navigate"));
 check(
-  "a client-side logger transition can warm its exact route",
-  (await warmedWorkout.response?.text()) === `network:/workouts/${WORKOUT_ID}`,
+  "an offline reload prefers the current IndexedDB shell over an older private workout snapshot",
+  (await warmedWorkout.response?.text())?.includes("offline-shell") === true,
 );
 offline = false;
 

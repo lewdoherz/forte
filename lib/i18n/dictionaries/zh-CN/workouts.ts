@@ -12,6 +12,17 @@ import type { Messages } from "../../index";
  * stays partial: completeness across areas is enforced by `zh-CN/index.ts`.
  */
 export const workouts = {
+  "workouts.reuse.repeat": "再练一次",
+  "workouts.reuse.save": "保存为计划",
+  "workouts.reuse.hint": "仅沿用已完成的组，上次的成绩仅供参考。",
+  "workouts.reuse.resume": "继续训练",
+  "workouts.reuse.active": "你有正在进行的训练，请先完成再开始新的训练。",
+  "workouts.reuse.error": "无法复用这次训练。请检查账号和网络连接后重试。",
+  "workouts.reuse.routineLimit": "最多 100 个动作，每个动作最多 50 组。标题限 120 字，动作备注限 500 字，计划备注限 2000 字。",
+  "workouts.swap.title": "替换「{title}」",
+  "workouts.swap.replace": "替换",
+  "workouts.swap.hint": "仅替换尚未填写的组。已完成和已编辑的组会保留在原动作中。",
+
   /* The history list, its filter and its cursors. */
   "workouts.startEmpty": "开始空白训练",
   "workouts.list.active": "进行中",

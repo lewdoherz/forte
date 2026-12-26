@@ -134,6 +134,31 @@ analytics with personal records.
 | Post-16 | Account lifecycle, offline logging, routine sharing, workout summaries, PRs, and exercise tabs | done |
 | 17 | Localization: English and Simplified Chinese, in-app language switcher, translated catalog and vocabulary, per-account email language | done |
 
+## Sharing routines
+
+While signed in and online, open **Workout → Manage routines**.
+
+- **Export routines** downloads a `.forte.json` file with the selected plans.
+  You can also export one plan from its detail page. Review your routine notes,
+  exercise cues and custom exercise instructions before sharing the file.
+- **Import routines** previews the file locally. Select the plans to add and
+  confirm. Forte adds independent copies to the default folder, skips identical
+  plans and keeps different plans even when their names match. If any selected
+  plan fails validation, the import rolls back.
+- **Copy routine link** on a routine's detail page lets anyone with the link
+  view that plan. A signed-in visitor can choose **Save to my routines**.
+  The copy includes the public routine notes. Exercise cues and custom
+  instructions stay private. Revoking a link stops new saves and leaves
+  previously saved copies intact.
+
+The version 1 file format (`forte.routines`) supports up to 50 plans and
+512 KiB per file. It preserves exercise order, supersets, rest settings,
+set types and planned targets. Built-in exercises match by catalog slug and
+type. Custom exercises are copied into the recipient's library or matched to
+an equivalent custom exercise they already own. Files exclude media URLs,
+account details, folder data and workout history. Account backup JSON and
+CSV files are unsupported.
+
 ## Android, iPhone, and iPad
 
 The web app remains installable from supported browsers. Native hosted clients
@@ -145,8 +170,9 @@ also live in [`mobile/`](mobile/README.md):
 | iOS/iPadOS 17.4+ | Swift + WKWebView | Build and sign with Xcode on macOS |
 
 Both load the configured HTTPS deployment, defaulting to
-`https://forte-delta.vercel.app`. They reuse web accounts and server behavior;
-they do not bundle Next.js or the database and do not promise offline startup.
+`https://forte.lewsherz.org`. They include an offline training shell and use the
+hosted server for account sign-in and synchronization. See the
+[mobile transition notes](mobile/README.md) before upgrading a previous installation.
 External HTTPS links open outside the app. Social sign-in uses the system browser,
 an expiring PKCE-bound one-time code, and native HttpOnly cookie installation.
 Session tokens never cross URLs or JavaScript. There is no cleartext allowance,
@@ -173,6 +199,7 @@ See [mobile/README.md](mobile/README.md) for deployment overrides and limitation
 | `/` | Dashboard |
 | `/exercises`, `/exercises/[id]`, `/exercises/new`, `/exercises/[id]/edit` | Exercise library |
 | `/routines`, `/routines/[id]`, `/routines/new`, `/routines/[id]/edit` | Routine templates |
+| `/r/[token]` | Public routine preview and authenticated save |
 | `/workouts`, `/workouts/[id]` | History list / active logger or completed detail |
 | `/progress` | Exercise picker for the canonical Statistics view |
 | `/account` | Account settings (display name, IANA timezone) |
@@ -230,6 +257,7 @@ Verification suites live in `schema/tests/` and run against a real PostgreSQL (P
   sign-up/sign-in/session/sign-out, export and deletion
 - `verify-exercises` — library, search/filter, ownership
 - `verify-routines` — routine CRUD, ordering, transactions, visibility
+- `verify-routine-transfer` — cross-account JSON and link copies, privacy, rollback, duplicates and revocation
 - `verify-workouts`, `verify-workout-sync` — start/snapshot, set logging,
   completion, ownership, historical identity, offline reconciliation
 - `verify-history` — history list, ordering, read-only enforcement, summaries,

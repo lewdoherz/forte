@@ -33,7 +33,10 @@ const PERMANENT_ERRORS = new Set([
  */
 export async function POST(request: Request) {
   const session = await getSession();
-  if (!session) {
+  // Older installed apps do not send an owner. New clients bind each
+  // queued batch to the session that created it, even across cookie changes.
+  const queueOwner = request.headers.get("X-Forte-Owner");
+  if (!session || (queueOwner !== null && queueOwner !== session.user.id)) {
     return NextResponse.json(
       { error: "Session expired. Sign in to sync your saved changes.", code: "UNAUTHORIZED" },
       { status: 401, headers: { "Cache-Control": "no-store" } },
@@ -58,6 +61,7 @@ export async function POST(request: Request) {
   const workoutSchema = syncWorkoutInputSchemaFor(t);
 
   const bodySchema = z.object({
+    workoutDiscards: z.array(z.string().uuid()).max(50).default([]),
     folders: z
       .array(
         z.object({
@@ -131,6 +135,10 @@ export async function POST(request: Request) {
     );
   }
 
+  const discardIds = new Set(parsed.data.workoutDiscards);
+  if (discardIds.size && (queueOwner !== userId || parsed.data.workouts.some(item => discardIds.has(item.sync.workoutId)))) {
+    return NextResponse.json({ code: "INVALID_PAYLOAD" }, { status: 400 });
+  }
   const folderResults: Array<{ id: string; ok: boolean; code?: "permanent" | "transient"; error?: string }> = [];
   const routineResults: Array<{ id: string; ok: boolean; code?: "permanent" | "transient"; error?: string }> = [];
   const workoutResults: Array<{ id: string; ok: boolean; code?: "permanent" | "transient"; error?: string }> = [];
@@ -291,6 +299,23 @@ export async function POST(request: Request) {
 
   // 2. Sync workouts idempotently (supports both existing and offline-started workouts).
   let anyWorkoutSynced = false;
+  const discardResults: Array<{ id: string; ok: boolean }> = [];
+  for (const id of discardIds) {
+    try {
+      // Idempotent for retries and drafts created entirely offline. Never
+      // remove a completed session, even if it finished on another device.
+      const result = await db.deleteFrom("workout")
+        .where("id", "=", id)
+        .where("owner_id", "=", userId)
+        .where("ended_at", "is", null)
+        .executeTakeFirst();
+      if (result.numDeletedRows > 0) anyWorkoutSynced = true;
+      discardResults.push({ id, ok: true });
+    } catch (error) {
+      reportFailure("offline.discardWorkout", error, [...PERMANENT_ERRORS]);
+      discardResults.push({ id, ok: false });
+    }
+  }
   for (const item of parsed.data.workouts) {
     try {
       const remappedSync = {
@@ -332,6 +357,7 @@ export async function POST(request: Request) {
       folders: folderResults,
       routines: routineResults,
       workouts: workoutResults,
+      workoutDiscards: discardResults,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

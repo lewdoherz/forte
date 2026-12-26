@@ -224,11 +224,11 @@ functioning app rather than a half-migrated one.
 ## PWA first-online-visit checklist
 
 For the installed PWA to cold-launch offline in airplane mode, the first online visit after sign-in must complete:
-1. Service worker registration (`/sw.js`, cache family `forte-static-v4` / `forte-private-v4`).
-2. `OfflineSyncBridge` bootstrap (`GET /api/offline/bootstrap`), which populates IndexedDB (`forte-offline` v2) with the account's exercise catalog, routines, active workout, recent history, and previous performances.
-3. Static offline shell warming (`warm-offline-shell` message), which fetches `/offline-app` without credentials, caches all `/_next/static/*` JS/CSS chunks it references, and caches public `/exercise-media/thumbnails/*.jpg` assets.
+1. Service worker registration (`/sw.js`, cache family `forte-static-v5` / `forte-private-v5`).
+2. `OfflineSyncBridge` bootstrap (`GET /api/offline/bootstrap`), which populates IndexedDB (`forte-offline` v3) with the account's exercise catalog, routines, active workout, recent history, and previous performances.
+3. The `warm-offline-shell` message requests `/offline-app` with same-origin gateway authentication. The server removes cookies and authorization before rendering the shared document. The worker checks the response marker and caches its referenced assets and the public catalog before replacing an existing shell.
 
-Once those complete (automatically within seconds of signing in online), closing Forte completely, enabling airplane mode, and launching from the app icon serves `/offline-app` from `forte-static-v4` and boots entirely from account-scoped IndexedDB.
+After these steps complete, an offline launch serves `/offline-app` from `forte-static-v5` and reads the current owner's data from IndexedDB.
 
 ## Typed logger state and timers
 
@@ -257,3 +257,33 @@ Every Finish opens a review. Save persists one frozen finish timestamp and
 joins any in-flight reconciliation; a failure retains that final draft for
 retry, with no automatic completion of unchecked rows. The read-only recap is
 shown only after server acknowledgement. Replayed finishes remain idempotent.
+
+## v1.3.0 local implementation and regression checks
+
+This section records the current feature worktree. It supersedes the original
+cache fallback order above for this build. Physical device acceptance and
+production rollout are separate steps.
+
+- After the first online warm-up, the service worker prefers the offline shell
+  on a failed navigation. A private workout snapshot is a fallback when the
+  shell is unavailable. The logger loads the saved workout from IndexedDB
+  even after its last edit was acknowledged. A clean reconnect sends no edits.
+- An open recap can start a repeat or open the routine editor after going
+  offline. Both reuse only checked sets. A repeat gets new IDs and suggestions.
+  A substitution retains completed and edited sets under the original exercise.
+- Confirming a discard in the signed-in offline shell removes the active
+  draft from view and stores a discard intent in the same transaction. It
+  survives restarts and account switching. Guest discards stay on the device.
+- The sync request sends `workoutDiscards` as workout IDs with the existing
+  `X-Forte-Owner` header. The server deletes only the signed-in user's active
+  rows and returns item acknowledgements. Already absent and completed rows
+  need no deletion. A client talking to a server without this field retains
+  the intent until it receives an explicit acknowledgement. The server must
+  support the field before mobile discard sync can be accepted for release.
+
+Run `bun run verify:workout-reuse` after a production build. It starts a
+disposable loopback PostgreSQL cluster and local Next server, uses a fresh
+Chromium profile and checks both IndexedDB and SQL. Run `verify:recovery`,
+`verify:service-worker` and `verify:mobile-bundle` for the queue, cache policy
+and packaged mobile web assets. Rebuild the mobile bundle first if the app
+has changed.

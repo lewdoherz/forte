@@ -116,7 +116,10 @@ export async function loadBuiltinCatalog(): Promise<RawBuiltinCatalog | null> {
   inflightCatalog = (async () => {
     try {
       const url = resolveAssetUrl("/offline-catalog.json");
-      const res = await fetch(url, { credentials: "omit" });
+      const res = await fetch(url, {
+        credentials: url === "/offline-catalog.json" ? "same-origin" : "omit",
+        redirect: "error",
+      });
       if (!res.ok) return null;
       const parsed = (await res.json()) as RawBuiltinCatalog;
       if (!parsed || !Array.isArray(parsed.exercises)) return null;
