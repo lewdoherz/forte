@@ -1,6 +1,25 @@
 # forte native hosted shells
 
-Android 1.3.0 build 8 targets https://forte.lewsherz.org. The Android candidate keeps the original application ID and release certificate. iOS version metadata remains at 1.2.3 build 7. Android uses WebView and iPhone and iPad use WKWebView. Both include the offline training shell. The web server and database run separately.
+## Android routine import candidate
+
+Android 1.3.0-import.1 (build 10) keeps the 1.3.0 offline bundle. With
+an online account, open **Workout → Manage routines → Import routines**.
+Choose a version 1 `.forte.json` file from the system picker, check the
+account and selected titles, then tap **Import selected**.
+
+Until the hosted importer is available, Android supports built-in exercises
+only. It matches their catalog slugs and types against the signed-in user's
+library and adds copies to the default folder through existing sync. It skips
+equivalent routines and rejects invalid files. The server saves each
+routine separately. If a request is interrupted, reopen the file to check
+which routines were saved before retrying. No workout history is imported.
+When the hosted file control is present, it takes precedence.
+
+Run `node mobile/verification/catalog-import.mjs` for browser checks against
+an isolated fixture. An optional local routine file path exercises a real
+export in the same fixture without contacting a server.
+
+Android 1.3.0-import.1 build 10 targets https://forte.lewsherz.org. The Android candidate keeps the original application ID and release certificate. iOS version metadata remains at 1.2.3 build 7. Android uses WebView and iPhone and iPad use WKWebView. Both include the offline training shell. The web server and database run separately.
 
 The hosted service must acknowledge `workoutDiscards` for signed-in offline discards to finish syncing. An older server leaves them pending. See [offline logging and verification](../docs/offline-logging.md#v130-local-implementation-and-regression-checks).
 

@@ -15,4 +15,5 @@
     <string name="rest_finished">Rest complete</string>
     <string name="rest_ready">Ready for your next set</string>
     <string name="preview_email_only">Sign in with your email address in Forte Preview.</string>
+    <string name="routine_file_error">Could not open or save the routine file. Try again.</string>
 </resources>

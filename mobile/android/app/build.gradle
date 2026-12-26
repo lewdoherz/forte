@@ -17,8 +17,8 @@ android {
         applicationId 'com.lewdoherz.forte'
         minSdk 30
         targetSdk 36
-        versionCode 8
-        versionName '1.3.0'
+        versionCode 10
+        versionName '1.3.0-import.1'
         manifestPlaceholders = [forteName: 'forte', forteCallback: 'forte']
         buildConfigField 'String', 'FORTE_ORIGIN', '"' + origin + '"'
     }

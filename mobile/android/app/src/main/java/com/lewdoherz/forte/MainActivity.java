@@ -34,10 +34,13 @@ import android.webkit.*;
 import android.widget.*;
 import androidx.activity.ComponentActivity;
 import androidx.activity.OnBackPressedCallback;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.lifecycle.Lifecycle;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
@@ -70,6 +73,69 @@ public final class MainActivity extends ComponentActivity {
     private boolean notificationRequested;
     private volatile boolean offlineModeForced;
     private volatile boolean resumed;
+
+    // Only user-picked documents. No filesystem access, storage permission,
+    // session cookies or server URL is passed across the export bridge.
+    private ValueCallback<Uri[]> routineInput;
+    private byte[] routineOutput;
+
+    private boolean onRoutinesPage() {
+        if (web == null || web.getUrl() == null || offlineByChoice || offlineModeForced) return false;
+        Uri page = Uri.parse(web.getUrl());
+        return sameOrigin(page) && page.getPath() != null
+                && page.getPath().matches("/routines(/[0-9a-fA-F-]{36})?/?");
+    }
+
+    private void fileError() {
+        Toast.makeText(this, R.string.routine_file_error, Toast.LENGTH_LONG).show();
+    }
+
+    private final ActivityResultLauncher<String[]> pickRoutine = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), uri -> {
+                ValueCallback<Uri[]> input = routineInput;
+                routineInput = null;
+                if (input != null) input.onReceiveValue(uri != null && "content".equals(uri.getScheme())
+                        && onRoutinesPage() ? new Uri[]{uri} : null);
+            });
+
+    private final ActivityResultLauncher<String> saveRoutine = registerForActivityResult(
+            new ActivityResultContracts.CreateDocument("application/json"), uri -> {
+                byte[] bytes = routineOutput;
+                routineOutput = null;
+                if (uri == null) return;
+                if (bytes == null || !"content".equals(uri.getScheme())) { fileError(); return; }
+                new Thread(() -> {
+                    try (OutputStream stream = getContentResolver().openOutputStream(uri, "wt")) {
+                        if (stream == null) throw new IOException();
+                        stream.write(bytes);
+                    } catch (IOException | RuntimeException e) {
+                        runOnUiThread(this::fileError);
+                    }
+                }, "ForteRoutineExport").start();
+            });
+
+    private final class RoutineFiles {
+        @JavascriptInterface public void save(String contents) {
+            if (contents == null || contents.length() > 512 * 1024) return;
+            final byte[] bytes = contents.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length > 512 * 1024) return;
+            try {
+                JSONObject file = new JSONObject(contents);
+                if (!"forte.routines".equals(file.optString("format")) || file.optInt("version") != 1
+                        || file.getJSONArray("routines").length() == 0) return;
+            } catch (org.json.JSONException invalid) { return; }
+            runOnUiThread(() -> {
+                if (!resumed || !onRoutinesPage() || routineOutput != null) return;
+                routineOutput = bytes;
+                try {
+                    saveRoutine.launch("routines.forte.json");
+                } catch (RuntimeException unavailable) {
+                    routineOutput = null;
+                    fileError();
+                }
+            });
+        }
+    }
 
     private final NativeAuth.Listener authListener = success -> {
         if (success) {
@@ -343,10 +409,27 @@ public final class MainActivity extends ComponentActivity {
         error.setVisibility(View.VISIBLE);
     }
 
-    private String readBundledHtml(String name) throws IOException {
-        try (InputStream input = getAssets().open(BUNDLE_ROOT + "/" + name)) {
+    private String readBundledText(String path) throws IOException {
+        try (InputStream input = getAssets().open(path)) {
             return new java.io.BufferedReader(new java.io.InputStreamReader(input, StandardCharsets.UTF_8))
                     .lines().collect(java.util.stream.Collectors.joining("\n"));
+        }
+    }
+
+    // The hosted routines page can predate the file UI. Install an Android-only
+    // enhancement in the main document. Recheck origin in JS after navigation.
+    private String catalogImportScript;
+    private void supportRoutineFiles(WebView view) {
+        if (view != web || view.getUrl() == null || offlineByChoice || offlineModeForced
+                || !sameOrigin(Uri.parse(view.getUrl()))) return;
+        try {
+            if (catalogImportScript == null) {
+                catalogImportScript = "(" + readBundledText("catalog-import.js") + ")("
+                        + JSONObject.quote(BuildConfig.FORTE_ORIGIN) + ");";
+            }
+            view.evaluateJavascript(catalogImportScript, null);
+        } catch (IOException unavailable) {
+            Log.w("Forte", "Bundled routine importer unavailable");
         }
     }
 
@@ -364,7 +447,7 @@ public final class MainActivity extends ComponentActivity {
         // from the packaged document with the HTTPS base and original storage.
         String base = BuildConfig.FORTE_ORIGIN + "/offline-app";
         try {
-            web.loadDataWithBaseURL(base, readBundledHtml("offline-app.html"), "text/html", "UTF-8", base);
+            web.loadDataWithBaseURL(base, readBundledText(BUNDLE_ROOT + "/offline-app.html"), "text/html", "UTF-8", base);
         } catch (IOException failure) {
             showError();
         }
@@ -446,7 +529,7 @@ public final class MainActivity extends ComponentActivity {
         if (!FAMILY || archive != null) return;
         String html;
         try {
-            html = readBundledHtml("previous-workouts.html");
+            html = readBundledText(BUNDLE_ROOT + "/previous-workouts.html");
         } catch (IOException e) {
             Toast.makeText(this, R.string.load_error, Toast.LENGTH_LONG).show();
             return;
@@ -919,6 +1002,7 @@ public final class MainActivity extends ComponentActivity {
             // Older/custom WebView implementation without ServiceWorkerController.
         }
         web.addJavascriptInterface(new RestAlertBridge(), "ForteNativeAlerts");
+        web.addJavascriptInterface(new RoutineFiles(), "ForteRoutineFiles");
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
         web.setWebViewClient(new WebViewClient() {
@@ -969,6 +1053,7 @@ public final class MainActivity extends ComponentActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 if (view == web) openingHome = false;
+                supportRoutineFiles(view);
                 if (view == web && FAMILY && view.getUrl() != null) {
                     Uri page = Uri.parse(view.getUrl());
                     if (sameOrigin(page) && !"/offline-app".equals(page.getPath()) && !offlineByChoice && !isOfflineNow()) {
@@ -1030,6 +1115,21 @@ public final class MainActivity extends ComponentActivity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (view != web || !onRoutinesPage() || routineInput != null
+                        || params.getMode() != FileChooserParams.MODE_OPEN) return false;
+                routineInput = callback;
+                try {
+                    pickRoutine.launch(new String[]{"application/json", "text/json", "text/plain"});
+                } catch (RuntimeException unavailable) {
+                    routineInput = null;
+                    callback.onReceiveValue(null);
+                    fileError();
+                }
+                return true;
+            }
+
+            @Override
             public boolean onCreateWindow(WebView view, boolean dialog, boolean gesture, android.os.Message message) {
                 if (!gesture) return false;
                 WebView popup = new WebView(MainActivity.this);
@@ -1075,6 +1175,9 @@ public final class MainActivity extends ComponentActivity {
 
     @Override
     protected void onDestroy() {
+        if (routineInput != null) routineInput.onReceiveValue(null);
+        routineInput = null;
+        routineOutput = null;
         if (archive != null) archive.dismiss();
         if (challenge != null) challenge.cancel();
         if (web != null) {

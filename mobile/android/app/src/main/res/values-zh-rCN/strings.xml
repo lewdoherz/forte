@@ -15,4 +15,5 @@
     <string name="rest_finished">休息结束</string>
     <string name="rest_ready">可以开始下一组了</string>
     <string name="preview_email_only">请在 Forte 预览版中使用邮箱登录。</string>
+    <string name="routine_file_error">无法打开或保存训练计划文件，请重试。</string>
 </resources>

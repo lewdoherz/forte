@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "candidate/v1.2.3": false,
-      "candidate/v1.3.0": false
+      "candidate/v1.3.0": false,
+      "candidate/android-routine-import": false
     }
   },
   "buildCommand": "bun run db:migrate && bun run build"
