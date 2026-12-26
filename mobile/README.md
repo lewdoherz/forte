@@ -28,8 +28,8 @@ export in the same fixture without contacting a server.
 
 ### Build metadata
 
-The combined Android candidate is 1.3.0-integration.1 build 11. It follows
-1.3.0-import.1 build 10 with the same application ID and signing identity.
+The combined Android candidate is 1.3.0-integration.2 build 12. It follows
+1.3.0-integration.1 build 11 with the same application ID and signing identity.
 iOS metadata remains at 1.2.3 build 7. The default host is https://forte.lewsherz.org.
 Both platforms include the offline training shell. The web server and database
 run separately. The mobile workflow on `integration/forte` builds only Android.

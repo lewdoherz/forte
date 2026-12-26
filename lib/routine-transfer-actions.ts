@@ -50,10 +50,11 @@ export async function uploadRoutines(data: FormData) {
   }
 }
 
-export async function addSharedRoutine(token: string) {
+export async function addSharedRoutine(token: string, expectedViewer: string) {
   const session = await getSession();
   if (!session) return { signIn: true } as const;
   const { t } = await getI18n();
+  if (expectedViewer !== session.user.id) return { error: t("routines.shared.accountChanged") };
   try {
     const result = await saveSharedRoutine(db, session.user.id, token);
     if (result.created) refreshLibrary();

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { verifyImportSync } from "./verify-import-sync.mjs";
 
 export async function verifyTransfers({ browser, source, env, baseURL, pool }) {
   const runner = spawnSync("bun", ["--no-env-file", "-e",
@@ -71,6 +72,13 @@ export async function verifyTransfers({ browser, source, env, baseURL, pool }) {
     await target.locator("[name=password]").fill("forte-recipient-password");
     await button(target, "Sign in").click();
     await target.waitForURL(link);
+    const viewerCookies = await context.cookies();
+    await context.clearCookies();
+    await context.addCookies(await source.context().cookies());
+    await button(target, "Save to my routines").click();
+    await target.getByText(/The account changed/).waitFor();
+    await context.clearCookies();
+    await context.addCookies(viewerCookies);
     await button(target, "Save to my routines").click();
     await target.waitForURL(/\/routines\/[a-f0-9-]+$/);
     await target.getByRole("heading", { name: "Pull Day", exact: true }).waitFor();
@@ -188,6 +196,8 @@ export async function verifyTransfers({ browser, source, env, baseURL, pool }) {
     assert.equal(await target.getByRole("button", { name: /^Apply to / }).count(), 0);
     assert.deepEqual(await history(), original);
     console.log("PASS downloaded routines open offline without inheriting the sender's training history");
+    await verifyImportSync({ browser, source, baseURL, pool, data });
+    assert.deepEqual(await history(), original);
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

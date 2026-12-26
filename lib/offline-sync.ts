@@ -413,9 +413,10 @@ export async function probeServerReachable(): Promise<"ok" | "auth_required" | "
  */
 export async function refreshOfflineBootstrap(
   store: OfflineStore,
+  signal?: AbortSignal,
 ): Promise<OfflineBootstrapResult> {
   const startEpoch = getOfflineStoreEpoch();
-  const stale = () => getOfflineStoreEpoch() !== startEpoch;
+  const stale = () => signal?.aborted || signOutInProgress || getOfflineStoreEpoch() !== startEpoch;
   const owner = await store.ownerId();
   if (!owner || owner === LOCAL_GUEST_OWNER) return "error";
   const revision = await store.revision();
@@ -427,6 +428,7 @@ export async function refreshOfflineBootstrap(
       method: "GET",
       credentials: "same-origin",
       cache: "no-store",
+      signal,
     });
   } catch {
     return "offline";
@@ -489,6 +491,39 @@ export async function refreshOfflineBootstrap(
   warmOfflineShell([...slugs]);
 
   return "ok";
+}
+
+/**
+ * A sync already running when a transfer commits may have fetched the old
+ * library. Read again without flushing unrelated edits or claiming a store.
+ * A concurrent local write (including another bootstrap) can win the revision
+ * check. Verify the actual IDs on disk and retry that read once if necessary.
+ */
+export async function refreshTransferredRoutines(ownerId: string, ids: string[]): Promise<boolean> {
+  if (signOutInProgress || !ids.length) return false;
+  const epoch = getOfflineStoreEpoch();
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  const current = () => !controller.signal.aborted && !signOutInProgress && getOfflineStoreEpoch() === epoch;
+  const timeout = window.setTimeout(cancel, 12_000);
+  window.addEventListener(SIGN_OUT_START_EVENT, cancel);
+  try {
+    const existing = await openExistingOfflineStore();
+    if (existing?.ownerId !== ownerId) return false;
+    const { store } = existing;
+    for (let attempt = 0; attempt < 2 && current(); attempt++) {
+      const result = await refreshOfflineBootstrap(store, controller.signal);
+      if (result !== "ok" || !current()) return false;
+      const saved = await Promise.all(ids.map(id => store.readRoutine(id)));
+      if (saved.every(row => row?.owner_id === ownerId)) return current();
+    }
+  } catch {
+    // The server transaction succeeded even if storage or connectivity failed.
+  } finally {
+    window.clearTimeout(timeout);
+    window.removeEventListener(SIGN_OUT_START_EVENT, cancel);
+  }
+  return false;
 }
 
 /**

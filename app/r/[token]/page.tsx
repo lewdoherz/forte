@@ -14,8 +14,8 @@ import { SaveSharedRoutine } from "@/components/save-shared-routine";
  * that boundary calls `requireSession` and would redirect a signed-out visitor
  * to sign-in before the token could be read.
  *
- * Viewing the page never writes. The optional session only determines which
- * action to display. Saving a copy checks both session and share again.
+ * Viewing the page never writes. The optional viewer ID guards against an
+ * account change between preview and save. The server rechecks both.
  *
  * Never cached: a link must stop working the moment it is revoked (or when it
  * expires), so every request re-reads the token's current state.
@@ -45,6 +45,6 @@ export default async function SharedRoutinePage({
 
   return (
     <SharedRoutineView routine={routine} muscles={muscles} i18n={i18n}
-      action={<SaveSharedRoutine signedIn={!!session} />} />
+      action={<SaveSharedRoutine viewerId={session?.user.id} />} />
   );
 }

@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Modal } from "./modal";
 import { useI18n } from "@/lib/i18n/context";
-import { syncOfflineData } from "@/lib/offline-sync";
+import { refreshTransferredRoutines } from "@/lib/offline-sync";
 import { downloadRoutines, uploadRoutines } from "@/lib/routine-transfer-actions";
 import {
   MAX_FILE_ROUTINES, MAX_ROUTINE_FILE_BYTES, parseRoutineFile, type RoutineFile,
@@ -98,14 +98,13 @@ export function RoutineFiles({ ownerId, routines, exportOnly = false }: {
         form.set("contents", JSON.stringify({ ...dialog, routines: ids.map((id) => dialog.routines[Number(id)]) }));
         const result = await uploadRoutines(form);
         if ("error" in result) return setError(result.error);
+        const cached = await refreshTransferredRoutines(ownerId, result.ids);
         setNotice([
           result.created ? t("routines.files.added", { count: result.created }) : "",
           result.skipped ? t("routines.files.skipped", { count: result.skipped }) : "",
+          cached ? "" : t("routines.files.offlinePending"),
         ].filter(Boolean).join(" "));
-        if (result.created) {
-          void syncOfflineData();
-          router.refresh();
-        }
+        if (result.created) router.refresh();
       }
       setDialog(null);
     } catch {
