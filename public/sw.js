@@ -24,7 +24,6 @@ const OFFLINE_APP_PATH = "/offline-app";
 const NAV_TIMEOUT_MS = 8000;
 
 const CORE_STATIC_PATHS = [
-  "/offline-catalog.json",
   "/audio/rest_chime.wav",
   "/body-heatmap/male_front_base.png",
   "/body-heatmap/male_back_base.png",
@@ -193,89 +192,118 @@ async function fetchPrivateSnapshot(url, epoch) {
   await putPrivateSnapshot(request, response.clone(), epoch);
 }
 
+function matchesResponse(response, url) {
+  return response.status === 200 && !response.redirected && response.url === url.href;
+}
+
+function isPublicAsset(response, url) {
+  if (!matchesResponse(response, url) || !isStaticAssetPath(url.pathname)) return false;
+  const mime = response.headers.get("Content-Type")?.split(";")[0].trim().toLowerCase();
+  if (url.pathname.endsWith(".js")) return mime === "text/javascript" || mime === "application/javascript";
+  if (url.pathname.endsWith(".css")) return mime === "text/css";
+  if (url.pathname.endsWith(".json")) return mime === "application/json";
+  if (url.pathname.endsWith(".webmanifest")) return mime === "application/manifest+json" || mime === "application/json";
+  return /^(?:image|audio|font)\//.test(mime ?? "");
+}
+
+async function cacheAsset(cache, rawPath) {
+  try {
+    const url = new URL(rawPath, self.location.origin);
+    if (url.origin !== self.location.origin || !isStaticAssetPath(url.pathname)) return false;
+    const cached = await cache.match(url.href);
+    if (cached && isPublicAsset(cached, url)) return true;
+    const response = await fetch(new Request(url.href, {
+      mode: "same-origin",
+      credentials: "same-origin",
+      redirect: "error",
+    }));
+    if (!isPublicAsset(response, url)) return false;
+    await cache.put(url.href, response);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function cacheUrlsInBatches(cache, paths, batchSize = 8) {
   for (let i = 0; i < paths.length; i += batchSize) {
-    await Promise.all(
-      paths.slice(i, i + batchSize).map(async (rawPath) => {
-        const assetUrl = new URL(rawPath, self.location.origin).href;
-        if (await cache.match(assetUrl)) return;
-        try {
-          const res = await fetch(new Request(assetUrl, { credentials: "omit" }));
-          if (res.ok && res.type !== "opaque") await cache.put(assetUrl, res);
-        } catch {
-          // Non-fatal: transient drop.
-        }
-      }),
-    );
+    await Promise.all(paths.slice(i, i + batchSize).map((path) => cacheAsset(cache, path)));
   }
 }
 
 /**
- * Fetches `/offline-app` WITHOUT credentials (so it can never carry user data),
- * caches its HTML plus every `/_next/static/*` script/stylesheet it references,
- * caches the built-in catalog, body-heatmap art, audio chime, and public thumbnails.
+ * Use browser-managed authentication only on this origin. The server strips
+ * credentials before rendering the shell and marks that response in proxy.ts.
+ * Keep the previous offline page until the new page and its assets are ready.
  */
 async function warmOfflineShellAssets(thumbnails) {
   const cache = await caches.open(STATIC_CACHE_NAME);
-  const shellUrl = new URL(OFFLINE_APP_PATH, self.location.origin).href;
+  const shellUrl = new URL(OFFLINE_APP_PATH, self.location.origin);
   try {
-    const shellReq = new Request(shellUrl, { credentials: "omit", cache: "no-store" });
+    const shellReq = new Request(shellUrl.href, {
+      mode: "same-origin",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      headers: { "X-Forte-Warm": "1" },
+    });
     const shellRes = await fetch(shellReq);
-    if (shellRes.ok && !shellRes.redirected && shellRes.type !== "opaque") {
-      const shellCopy = shellRes.clone();
-      const html = await shellRes.text();
-      const assets = new Set();
-      const regex = /\/_next\/static\/[^"'\s<>\\,;]+/g;
-      let match;
-      while ((match = regex.exec(html)) !== null) {
-        const clean = match[0].replace(/[.,;]+$/, "");
-        if (/\.(?:js|css|woff2|woff|png|svg|ico|json)(?:\?[^"']*)?$/i.test(clean)) {
-          assets.add(new URL(clean, self.location.origin).href);
-        }
+    // A failed challenge must not fan out into hundreds of additional requests.
+    if (!matchesResponse(shellRes, shellUrl)) return;
+    if (shellRes.headers.get("X-Forte-Offline-Shell") !== "1") return;
+    if (!/^text\/html(?:;|$)/i.test(shellRes.headers.get("Content-Type") ?? "")) return;
+    const shellCopy = shellRes.clone();
+    const html = await shellRes.text();
+    const assets = new Set();
+    const regex = /\/_next\/static\/[^"'\s<>\\,;]+/g;
+    let match;
+    while ((match = regex.exec(html)) !== null) {
+      const clean = match[0].replace(/[.,;]+$/, "");
+      if (/\.(?:js|css|woff2|woff|png|svg|ico|json)(?:\?[^"']*)?$/i.test(clean)) {
+        const asset = new URL(clean, self.location.origin);
+        if (!asset.pathname.startsWith("/_next/static/")) throw new Error("Invalid shell asset");
+        assets.add(asset.href);
       }
-      let allAssetsCached = true;
-      await Promise.all(
-        [...assets].map(async (assetUrl) => {
-          if (await cache.match(assetUrl)) return;
-          try {
-            const res = await fetch(new Request(assetUrl, { credentials: "omit" }));
-            if (res.ok && res.type !== "opaque") {
-              await cache.put(assetUrl, res);
-            } else {
-              allAssetsCached = false;
-            }
-          } catch {
-            allAssetsCached = false;
-          }
-        }),
-      );
-      // Next may preload fonts in HTTP headers only. Discover the hashed
-      // local files from cached CSS too, including on subsequent warm-ups.
-      const fonts = new Set();
-      for (const url of assets) {
-        if (!/\.css(?:\?|$)/.test(url)) continue;
-        const css = await cache.match(url);
-        if (!css) continue;
-        const paths = (await css.text()).match(/\/_next\/static\/media\/[\w.-]+\.woff2\b/g);
-        for (const path of paths ?? []) fonts.add(path);
-      }
-      // A missing font must not prevent the rest of the shell working offline.
-      await cacheUrlsInBatches(cache, [...fonts], 4);
-      if (allAssetsCached) {
-        await cache.put(shellUrl, shellCopy);
-      }
+    }
+    const saved = await Promise.all([...assets].map((url) => cacheAsset(cache, url)));
+    // Next may preload fonts in HTTP headers only. Discover the hashed
+    // local files from cached CSS too, including on subsequent warm-ups.
+    const fonts = new Set();
+    for (const url of assets) {
+      if (!/\.css(?:\?|$)/.test(url)) continue;
+      const css = await cache.match(url);
+      if (!css) continue;
+      const paths = (await css.text()).match(/\/_next\/static\/media\/[\w.-]+\.woff2\b/g);
+      for (const path of paths ?? []) fonts.add(path);
+    }
+    // A missing font must not prevent the rest of the shell working offline.
+    await cacheUrlsInBatches(cache, [...fonts], 4);
+    if (
+      [...assets].some((url) => /\.js(?:\?|$)/.test(url)) &&
+      saved.every(Boolean) &&
+      await cacheAsset(cache, "/offline-catalog.json")
+    ) {
+      await cache.put(shellUrl.href, shellCopy);
     }
   } catch {
     // Offline or unreachable during warm; retry on next online visit.
+    return;
   }
 
   await cacheUrlsInBatches(cache, CORE_STATIC_PATHS, 8);
 
   if (Array.isArray(thumbnails)) {
-    const valid = thumbnails.filter(
-      (rawPath) => typeof rawPath === "string" && rawPath.startsWith("/exercise-media/thumbnails/"),
-    );
-    await cacheUrlsInBatches(cache, valid, 12);
+    // Only the public catalog may name files for the shared cache. A user's
+    // custom exercise slug must never become a background request.
+    const catalog = await cache.match(new URL("/offline-catalog.json", self.location.origin).href);
+    const data = await catalog?.json().catch(() => null);
+    if (!Array.isArray(data?.exercises)) return;
+    const paths = data.exercises
+      .filter((item) => item?.has_thumbnail && !item.is_custom && /^[a-z0-9_-]+$/.test(item.slug))
+      .map((item) => `/exercise-media/thumbnails/${item.slug}.jpg`);
+    const available = new Set(paths);
+    const prioritized = thumbnails.filter((path) => available.has(path));
+    await cacheUrlsInBatches(cache, [...new Set([...prioritized, ...paths])], 12);
   }
 }
 
@@ -321,11 +349,12 @@ async function respondToNavigation(request, url) {
 
 async function respondToStaticAsset(event, request) {
   const cache = await caches.open(STATIC_CACHE_NAME);
+  const url = new URL(request.url);
   const cached = await cache.match(request);
-  if (cached) return cached;
+  if (cached && isPublicAsset(cached, url)) return cached;
 
   const response = await fetch(request);
-  if (response.ok && response.type !== "opaque") {
+  if (isPublicAsset(response, url)) {
     event.waitUntil(cache.put(request, response.clone()));
   }
   return response;

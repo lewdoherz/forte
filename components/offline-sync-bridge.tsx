@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/context";
+import { openExistingOfflineStore } from "@/lib/offline-store";
 import {
   OFFLINE_SYNC_EVENT,
   SIGN_OUT_START_EVENT,
+  refreshOfflineBootstrap,
   syncOfflineData,
   type OfflineSyncSnapshot,
 } from "@/lib/offline-sync";
@@ -88,6 +90,16 @@ export function OfflineSyncBridge({ userId }: { userId: string }) {
       const result = await syncOfflineData(userId);
       if (!active || signedOutRef.current) return;
       setSnapshot(result);
+      // An existing session can outlive IndexedDB. The first owner claim
+      // changes the store epoch and cancels that sync. Read the fresh store
+      // without reclaiming it or retrying uploads from a previous owner.
+      if (result.status === "idle" && result.pendingCount === 0 && navigator.onLine) {
+        const current = await openExistingOfflineStore();
+        if (active && !signedOutRef.current && current?.ownerId === userId) {
+          await refreshOfflineBootstrap(current.store);
+        }
+        return;
+      }
       if (refreshIfDrained && (result.flushedCount ?? 0) > 0 && result.pendingCount === 0) {
         router.refresh();
       }
