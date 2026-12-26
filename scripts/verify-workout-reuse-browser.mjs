@@ -63,6 +63,14 @@ try {
   }
   pool = new Pool({ connectionString: databaseURL });
   await pool.query("update workout set ended_at=now() where ended_at is null");
+  // Give the disposable demo history a consistent load and target on one
+  // exercise. Use the same history on the hosted logger and the offline shell.
+  const lift = "Romanian Deadlift (Barbell)";
+  await pool.query(
+    "update workout_set s set weight_kg=80, reps=8, completed_at=w.started_at " +
+    "from workout_exercise e join exercise_template t on t.id=e.template_id " +
+    "join workout w on e.workout_id=w.id where s.workout_exercise_id=e.id " +
+    "and t.title=$1 and w.title='Pull Day' and w.ended_at is not null", [lift]);
   server = spawn(process.execPath, [
     "node_modules/next/dist/bin/next", "start", "-H", "127.0.0.1", "-p", String(appPort),
   ], { env, stdio: "ignore", windowsHide: true });
@@ -129,6 +137,8 @@ try {
   await button("Repeat workout").click();
   const swap = button("Replace Bent Over Row (Barbell)");
   await swap.waitFor();
+  const tip = page.getByText("Try 82.5 kg × 8", { exact: true });
+  await tip.waitFor();
   await page.reload();
   await swap.waitFor();
   await page.waitForFunction(async () => !!await caches.match(location.href));
@@ -204,12 +214,33 @@ try {
   assert.equal(pending.sessions.length, 1);
   assert.equal((await active()).length, 0);
   const repeated = pending.sessions[0].id;
+  await tip.waitFor();
+  const apply = tip.locator("../..").getByRole("button", { name: /^Apply to / });
+  if (process.env.FORTE_TEST_SCREENSHOTS) {
+    await tip.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(process.env.FORTE_TEST_SCREENSHOTS, "signed-progression.png") });
+  }
+  await apply.click();
+  const applied = async () => (await queue()).sessions.find(w => w.id === repeated)
+    ?.exercises.find(e => e.template.title === lift)?.sets ?? [];
+  const expected = original.filter(s => s.title === lift).length;
+  assert(expected > 0);
+  await eventually(async () => (await applied()).filter(s =>
+    Number(s.weight_kg) === 82.5 && s.reps === 8 && s.completed_at === null).length === expected,
+    "progression recorded locally without completing sets");
+  assert.equal((await queue()).pending.length, 1);
   await page.reload();
   await swap.waitFor();
+  assert.equal(await tip.count(), 0);
   await context.setOffline(false);
   await eventually(async () => (await active()).length === 1 && !(await queue()).pending.length,
     "offline repeat sync");
   assert.deepEqual(await active(), [{ id: repeated }]);
+  const uploaded = (await sets(repeated)).filter(s => s.title === lift);
+  assert.equal(uploaded.length, expected);
+  assert(uploaded.every(s => Number(s.weight_kg) === 82.5 && s.reps === 8 && s.completed_at === null));
+  assert.deepEqual(await sets(source), original);
+  console.log("PASS signed-in suggestion matches offline, survives restart and syncs without completing sets");
   console.log("PASS open web recap queues exactly one repeat after disconnect");
 
   await context.setOffline(true);
@@ -232,6 +263,11 @@ try {
   assert.equal((await active()).length, 0);
   assert.deepEqual(errors, []);
   console.log("PASS offline discard survives restart, retries safely and preserves completed history");
+  if (process.argv.includes("--routine-transfer")) {
+    const { verifyTransfers } = await import("./verify-routine-transfer-browser.mjs");
+    await verifyTransfers({ browser, source: page, env, baseURL, pool });
+    assert.deepEqual(errors, []);
+  }
 } finally {
   await browser?.close();
   if (server && server.exitCode === null) {

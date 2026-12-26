@@ -16,3 +16,4 @@
 "no_network" = "请先连接互联网。";
 "gateway_failed" = "访问失败。你可以继续离线训练，稍后再试。";
 "previous_workouts" = "旧版训练记录";
+"routine_file_error" = "无法保存训练计划文件，请重试。";

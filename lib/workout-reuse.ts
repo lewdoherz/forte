@@ -100,7 +100,7 @@ export function repeatWorkoutDraft(source: LoggedWorkout, ownerId: string): Logg
 }
 
 /** Routine starts can store prescribed reps and weight directly on an untouched row. */
-function untouched(set: WorkoutSet): boolean {
+export function untouched(set: WorkoutSet): boolean {
   if (set.completed_at || set.rpe != null || set.duration_seconds != null || set.distance_meters != null) return false;
   const { forte_target: target, ...rest } = set.metrics;
   if (Object.keys(rest).length) return false;

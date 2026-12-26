@@ -80,6 +80,9 @@ export function CopyRoutineLinkButton({ routineId }: { routineId: string }) {
       >
         {t("routines.share.copy")}
       </button>
+      <p className="mt-2 text-xs leading-relaxed text-[var(--text-muted)]">
+        {t("routines.share.access")}
+      </p>
       <button
         type="button"
         onClick={revokeLink}

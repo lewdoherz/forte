@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import type { Database } from "./db";
 import type { ExerciseType, SetMetrics, SetType } from "@/schema/types";
 import { pickText } from "./i18n/content";
@@ -19,9 +19,8 @@ import { getLocaleSafe } from "./i18n/server";
  * part of the application's `Database` table map in `lib/db.ts` (that map is
  * owned elsewhere and only registers tables the app queries through the builder).
  *
- * Read-only by construction: the public route calls `resolveRoutineShare`, which
- * selects columns and never mutates. Creation and revocation are owner-scoped
- * server actions (`lib/share-actions.ts`), never reachable from the public route.
+ * Public reads never mutate. Saving a copy requires a separate authenticated
+ * request and a fresh check of the capability in the destination transaction.
  */
 
 /**
@@ -120,6 +119,18 @@ export async function revokeRoutineShareLinks(
       and owner_id = ${userId}
       and revoked_at is null
   `.execute(db);
+}
+
+/** Internal only. Hold the share and source routine stable until the copy commits. */
+export async function lockSharedRoutine(trx: Transaction<Database>, token: string) {
+  const result = await sql<{ id: string; owner_id: string }>`
+    select r.id, r.owner_id
+    from share s join routine r on r.id = s.routine_id and r.owner_id = s.owner_id
+    where s.token = ${token} and s.revoked_at is null
+      and (s.expires_at is null or s.expires_at > now())
+    for share of s, r
+  `.execute(trx);
+  return result.rows[0];
 }
 
 /** One planned set of a shared routine, projected to its prescribed targets. */
@@ -231,7 +242,7 @@ export async function resolveRoutineShare(
     await sql<ShareTargetRow>`
       select s.routine_id, u.display_name, u.username, r.title, r.notes
       from share s
-      join routine r on r.id = s.routine_id
+      join routine r on r.id = s.routine_id and r.owner_id = s.owner_id
       join app_user u on u.id = r.owner_id
       where s.token = ${token}
         and s.revoked_at is null

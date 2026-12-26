@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
 import { prepareOfflineDataForUser } from "@/lib/offline-store";
+import { destinationAfterSignIn } from "@/lib/shared-routine-return";
 import { useI18n } from "@/lib/i18n/context";
 import type { MessageKey } from "@/lib/i18n";
 import { SocialSignIn } from "@/components/social-sign-in";
@@ -94,7 +95,7 @@ export function SignUpForm({ providers = [] }: { providers?: SocialProviderId[] 
       return;
     }
 
-    router.push("/");
+    router.push(destinationAfterSignIn());
     router.refresh();
   }
 

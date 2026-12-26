@@ -1,5 +1,6 @@
 // Android compatibility for a hosted build without the routine transfer page.
 // Use the authenticated sync endpoint. Do not read cookies or persist file data.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- MainActivity evaluates this function with the configured origin.
 function installCatalogImport(origin) {
   "use strict";
   if (window !== window.top || location.origin !== origin || window.__forteCatalogImport) return;

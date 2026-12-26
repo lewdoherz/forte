@@ -85,7 +85,8 @@ private final class BundledAssetSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop urlSchemeTask: WKURLSchemeTask) {}
 }
 
-final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, ASWebAuthenticationPresentationContextProviding {
+final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler, UIDocumentPickerDelegate, ASWebAuthenticationPresentationContextProviding {
+    private var routineExport: URL?
     private static let restNotificationId = "com.lewdoherz.forte.rest-timer"
     private static let offlineAppPath = "/offline-app"
 
@@ -131,6 +132,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         config.applicationNameForUserAgent = "ForteIOS/" + version
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(self, name: "forteRestTimer")
+        config.userContentController.add(self, name: "forteRoutineFile")
         config.setURLSchemeHandler(BundledAssetSchemeHandler(), forURLScheme: "forte-asset")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
@@ -335,8 +337,46 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
     }
 
-    // Tightly scoped non-token message handler for rest-timer sound/vibration/background notifications only.
+    // WKWebView handles file inputs. For downloads, export a temporary copy
+    // through Files so no storage permissions or session cookies are needed.
+    private func saveRoutineFile(_ contents: String) {
+        guard routineExport == nil, presentedViewController == nil,
+              contents.utf8.count <= 512 * 1024, let data = contents.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object["format"] as? String == "forte.routines", object["version"] as? Int == 1,
+              let routines = object["routines"] as? [Any], !routines.isEmpty else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".forte.json")
+        do {
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            routineExport = url
+            let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+            picker.delegate = self
+            present(picker, animated: true)
+        } catch {
+            let alert = UIAlertController(title: NSLocalizedString("routine_file_error", comment: ""), message: nil, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+        }
+    }
+
+    private func finishRoutineExport() {
+        if let url = routineExport { try? FileManager.default.removeItem(at: url) }
+        routineExport = nil
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { finishRoutineExport() }
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) { finishRoutineExport() }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "forteRoutineFile" {
+            guard !offlineByChoice, message.frameInfo.isMainFrame,
+                  let frame = message.frameInfo.request.url, sameOrigin(frame),
+                  let page = web.url, sameOrigin(page),
+                  page.path == "/routines" || page.path.hasPrefix("/routines/"),
+                  let contents = message.body as? String else { return }
+            saveRoutineFile(contents)
+            return
+        }
         guard message.name == "forteRestTimer",
               let frameURL = message.frameInfo.request.url, sameOrigin(frameURL),
               let body = message.body as? [String: Any],

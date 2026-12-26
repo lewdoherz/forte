@@ -16,3 +16,4 @@
 "no_network" = "Connect to the internet first.";
 "gateway_failed" = "Access failed. You can keep training offline and try again later.";
 "previous_workouts" = "Previous workouts";
+"routine_file_error" = "Could not save the routine file. Try again.";

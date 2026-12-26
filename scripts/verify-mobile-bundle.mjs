@@ -107,6 +107,84 @@ async function checkGuestReuse(page) {
   await page.reload();
 }
 
+async function checkGuestProgression(page, platform) {
+  const text = (name) => page.getByText(name, { exact: true }).first();
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const weight = page.getByLabel("kg", { exact: true });
+  const reps = page.getByLabel("Reps", { exact: true });
+  const apply = button("Apply to 1 working set");
+  const repeat = async () => {
+    await text("Workout history").click();
+    await text("Forte QA routine").click();
+    await button("Repeat workout").click();
+    await apply.waitFor();
+  };
+  await repeat();
+  await text("Try 12 kg × 11").waitFor();
+  assert.equal(await weight.inputValue(), "");
+  await apply.click();
+  await apply.waitFor({ state: "hidden" });
+  assert.equal(await weight.inputValue(), "12");
+  assert.equal(await reps.inputValue(), "11");
+  await button("Complete set").click();
+  await text("Finish").click();
+  await text("Save workout").click();
+  await page.getByText(/This workout stays on this device/).waitFor();
+  await page.reload();
+  await repeat();
+  await text("Try 13 kg × 11").waitFor();
+  assert.equal(await weight.getAttribute("placeholder"), "12");
+  assert.equal(await weight.inputValue(), "");
+  assert.equal(await reps.inputValue(), "");
+  if (process.env.FORTE_TEST_SCREENSHOTS) {
+    await page.screenshot({ path: resolve(process.env.FORTE_TEST_SCREENSHOTS, platform + "-progression.png") });
+  }
+  await page.setViewportSize({ width: 320, height: 690 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await apply.click();
+  await apply.waitFor({ state: "hidden" });
+  assert.equal(await weight.inputValue(), "13");
+  assert.equal(await reps.inputValue(), "11");
+  assert.equal(await apply.count(), 0);
+  // Simulate a busy device. Hold the next write in the disposable guest
+  // store so "Saved" cannot race ahead of IndexedDB or a second edit.
+  await page.evaluate(async () => {
+    const open = indexedDB.open("forte-local-guest");
+    const db = await new Promise((resolve, reject) => {
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const tx = db.transaction("workouts", "readwrite");
+    const store = tx.objectStore("workouts");
+    let held = true;
+    const keepOpen = () => { if (held) store.count().onsuccess = keepOpen; };
+    window.releaseProgressionWrite = () => { held = false; db.close(); };
+    keepOpen();
+  });
+  await weight.fill("12");
+  await weight.fill("12.5");
+  await text("Saving…").waitFor();
+  assert.equal(await text("Saved on this device · offline").count(), 0);
+  await page.evaluate(() => window.releaseProgressionWrite());
+  await text("Saved on this device · offline").waitFor();
+  await page.reload();
+  await page.getByText(/Resume workout/i).first().click();
+  await text("Saved on this device · offline").waitFor();
+  await button("Complete set").waitFor();
+  assert.equal(await weight.inputValue(), "12.5");
+  assert.equal(await reps.inputValue(), "11");
+  assert.equal(await apply.count(), 0);
+  await button("Discard workout").click();
+  await button("Discard workout").last().click();
+  await page.getByText(/Start empty workout/i).first().waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await text("Workout history").click();
+  await text("Forte QA routine").waitFor();
+  assert.equal(await page.getByText("Forte QA routine", { exact: true }).count(), 2);
+  await page.reload();
+}
+
 async function verify(platform, colorScheme) {
   const context = await browser.newContext({
     baseURL,
@@ -169,6 +247,8 @@ async function verify(platform, colorScheme) {
     console.log("PASS", platform, "guest routine, edit, set targets, local finish and history");
     await checkGuestReuse(page);
     console.log("PASS", platform, "offline routine copy, repeat, full and partial swaps, restart and intact history");
+    await checkGuestProgression(page, platform);
+    console.log("PASS", platform, "opt-in offline progression, manual override, reload and intact history");
     await page.getByText(/Start empty workout/i).first().click();
     await page.getByText(/Add exercise$/i).first().click();
     const exercise = page.getByText("21s Bicep Curl", { exact: true }).first();

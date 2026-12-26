@@ -5,6 +5,8 @@ import { resolveRoutineShare } from "@/lib/share";
 import { getVocabularies } from "@/lib/exercises";
 import { getI18n } from "@/lib/i18n/server";
 import { SharedRoutineView } from "@/components/shared-routine-view";
+import { getSession } from "@/lib/auth-session";
+import { SaveSharedRoutine } from "@/components/save-shared-routine";
 
 /**
  * A shared routine, readable by anyone holding the token — no session, no
@@ -12,10 +14,8 @@ import { SharedRoutineView } from "@/components/shared-routine-view";
  * that boundary calls `requireSession` and would redirect a signed-out visitor
  * to sign-in before the token could be read.
  *
- * Read-only by construction: the page renders and never mutates. It has no
- * server action, no form, and `resolveRoutineShare` only reads, so there is no
- * code path from this route that writes anything. The token IS the
- * authorization, and it resolves to exactly one routine.
+ * Viewing the page never writes. The optional session only determines which
+ * action to display. Saving a copy checks both session and share again.
  *
  * Never cached: a link must stop working the moment it is revoked (or when it
  * expires), so every request re-reads the token's current state.
@@ -41,7 +41,10 @@ export default async function SharedRoutinePage({
   // route, so a signed-out reader still gets their own language; the view takes
   // it as a prop and needs no provider.
   const i18n = await getI18n();
-  const { muscles } = await getVocabularies(db);
+  const [{ muscles }, session] = await Promise.all([getVocabularies(db), getSession()]);
 
-  return <SharedRoutineView routine={routine} muscles={muscles} i18n={i18n} />;
+  return (
+    <SharedRoutineView routine={routine} muscles={muscles} i18n={i18n}
+      action={<SaveSharedRoutine signedIn={!!session} />} />
+  );
 }

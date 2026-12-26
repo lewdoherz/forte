@@ -352,8 +352,10 @@ export function OfflineAppShell() {
 
   const recentExerciseIds = useMemo(() => computeRecentExerciseIds(workouts, 12), [workouts]);
   const mergedPrevious = useMemo(
-    () => mergeLocalPreviousPerformances(catalog?.previousPerformances, workouts),
-    [catalog?.previousPerformances, workouts],
+    () => mergeLocalPreviousPerformances(
+      catalog?.profile.id === ownerId ? catalog.previousPerformances : undefined, workouts, ownerId,
+    ),
+    [catalog, workouts, ownerId],
   );
   const dashboard = useMemo(
     () => computeLocalDashboardSummary(workouts, exercises, locale, timeZone),

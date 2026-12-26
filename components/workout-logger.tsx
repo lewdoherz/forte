@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { DurationRecordDirection, ExerciseType, SetType } from "@/schema/types";
 import { blankSet, canSubstitute, substituteExercise } from "@/lib/workout-reuse";
+import { applyProgression, suggestProgression } from "@/lib/progression";
+import { ProgressionTip } from "@/components/progression-tip";
 import {
   cacheCurrentOfflineRoute,
   LOCAL_GUEST_OWNER,
@@ -149,6 +151,7 @@ export function WorkoutLogger({
 
   const [syncError, setSyncError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<SyncState>("saved");
+  const [localWrite, setLocalWrite] = useState<"saving" | "failed" | null>(null);
 
   const refreshSyncState = useCallback(async () => {
     const store = storeRef.current;
@@ -346,15 +349,23 @@ export function WorkoutLogger({
     (next: LoggedWorkout, waitForStorage = false): Promise<void> => {
       const previous = workoutRef.current;
       revisionRef.current += 1;
+      const revision = revisionRef.current;
       workoutRef.current = next;
+      setLocalWrite("saving");
       if (!waitForStorage) setWorkout(next);
       setSyncState(userId === LOCAL_GUEST_OWNER || !navigator.onLine ? "offline" : "pending");
       if (debounceRef.current !== null) window.clearTimeout(debounceRef.current);
       return persist(next).then(() => {
-        // A confirmed swap must survive even an immediate reload of the logger.
+        // A later edit may already be queued. Only acknowledge the newest write.
+        if (revisionRef.current === revision) {
+          setLocalWrite(null);
+          setSyncError(error => error === t("logger.sync.storageUnavailable") ? null : error);
+        }
+        // Confirm a swap or applied suggestion only after it survives a reload.
         if (waitForStorage && workoutRef.current === next) setWorkout(next);
         scheduleSync();
       }).catch(() => {
+        if (revisionRef.current === revision) setLocalWrite("failed");
         if (waitForStorage && workoutRef.current === next) {
           workoutRef.current = previous;
           revisionRef.current += 1;
@@ -740,7 +751,8 @@ export function WorkoutLogger({
 
   function renderExercise(ex: LoggedExercise) {
     const exerciseType = ex.template.exercise_type;
-    const performance = previousById[ex.template_id];
+    const performance = (offlineShellMode ? previous : previousById)[ex.template_id];
+    const tip = active && ready ? suggestProgression(ex, performance?.progression, workout.started_at) : null;
     const rest = ex.rest_seconds ?? restPrefs.defaultRestSeconds;
     return (
       <>
@@ -812,6 +824,18 @@ export function WorkoutLogger({
           )}
         </div>
         {ex.notes ? <p className="training-muted mt-2 whitespace-pre-wrap break-words text-sm">{ex.notes}</p> : null}
+        {tip && (
+          <ProgressionTip
+            tip={tip}
+            assisted={exerciseType === "bodyweight_assisted"}
+            disabled={finishing || discarding || swapping}
+            onApply={() => {
+              if (workoutRef.current !== workout || finishGuard.current) return;
+              const next = applyProgression(workout, ex, tip);
+              if (next !== workout) void commit(next, true);
+            }}
+          />
+        )}
         <SetGridHeader exerciseType={exerciseType} />
         <div className="space-y-1.5">
           {ex.sets.map((set, index) => (
@@ -916,7 +940,10 @@ export function WorkoutLogger({
           </div>
         </dl>
         <p role="status" className="training-muted mt-1 truncate px-1 text-xs">
-          {ready ? t(SYNC_STATE_KEYS[syncState]) : t("common.loading")}
+          {!ready ? t("common.loading")
+            : localWrite === "saving" ? t("common.saving")
+            : localWrite === "failed" ? t("logger.sync.unsaved")
+            : t(SYNC_STATE_KEYS[syncState])}
         </p>
       </header>
 

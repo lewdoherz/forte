@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createTestDatabase } from "./harness";
 import { getPreviousPerformances } from "../../lib/previous-performance";
 import { formatSetValues } from "../../lib/workout-stats";
+import { verifyProgression } from "./progression";
 
 /**
  * Previous-performance lookup.
@@ -442,7 +443,34 @@ check(
   (await getPreviousPerformances(db, carol, [fallbackExercise])).size === 0,
 );
 
+const loadTemplate = await mkExercise(alice, "Progression test", "weight_reps");
+const logSession = (day: number, owner: string, active = false) => {
+  const start = new Date(Date.UTC(2026, 5, day));
+  return seedWorkout(owner, "Load test", start, active ? null : hourAfter(start), [
+    { templateId: loadTemplate, position: 0, sets: [{ weightKg: "40", reps: 10 }] },
+    { templateId: loadTemplate, position: 1, sets: [
+      { weightKg: "40.000", reps: 8 },
+      { weightKg: "40", reps: 9, completedAt: day === 3 ? null : start },
+    ] },
+  ]);
+};
+await logSession(1, alice);
+const priorId = await logSession(2, alice);
+const latestId = await logSession(3, alice);
+await logSession(4, alice, true);
+await logSession(5, bob);
+const progress = (await getPreviousPerformances(db, alice, [loadTemplate, fallbackExercise]))
+  .get(loadTemplate)?.progression;
+check("two distinct finished workouts exclude other owners, older workouts and live drafts",
+  progress?.length === 2 && progress[0].workoutId === latestId && progress[1].workoutId === priorId);
+check("repeated exercises aggregate and skipped sets block an increase",
+  progress?.[0]?.kg === 40 && progress[0].reps === 8 && progress[0].count === 2 && progress[0].missed &&
+  progress[1]?.count === 3 && !progress[1].missed);
+
 await close();
+
+verifyProgression();
+check("progression rules, offline history reconciliation and opt-in edits", true);
 
 console.log(out.join("\n"));
 console.log(`\n${out.length - failed}/${out.length} checks passed`);

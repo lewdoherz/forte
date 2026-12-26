@@ -6,6 +6,21 @@
  * the form with Intl.PluralRules for the active locale.
  */
 export const logger = {
+  "logger.progression.weight": "Try {kg} kg × {reps}",
+  "logger.progression.assisted": "Try {kg} kg assist × {reps}",
+  "logger.progression.reps": "Try {count} rep|Try {count} reps",
+  "logger.progression.return": "Back after {days} days",
+  "logger.progression.increase": "You hit your target twice. Try a little more weight.",
+  "logger.progression.assistance": "You hit your target twice. Try less assistance.",
+  "logger.progression.extraRep": "Two steady sessions. Try one more rep per set.",
+  "logger.progression.range": "Add one rep toward the top of your range.",
+  "logger.progression.repeat": "Match your target once more before progressing.",
+  "logger.progression.short": "Last time fell short of this plan. Hold steady.",
+  "logger.progression.failure": "You trained to failure last time. Hold steady.",
+  "logger.progression.break": "Start easy and check how the first set feels before reusing old numbers.",
+  "logger.progression.apply": "Apply",
+  "logger.progression.sets": "{count} sets",
+  "logger.progression.applyLabel": "Apply to {count} working set|Apply to {count} working sets",
   "logger.session": "Training",
   "logger.minimize": "Minimize workout",
   "logger.exercise.notes": "Exercise notes",
@@ -34,6 +49,7 @@ export const logger = {
 
   /* The quiet status line under the metrics. The store's pending marker decides
      which of the three states is shown, not the renderer. */
+  "logger.sync.unsaved": "Changes not saved on this device",
   "logger.sync.saved": "Synced · All changes saved",
   "logger.sync.pending": "Saved on this device · syncing…",
   "logger.sync.offline": "Saved on this device · offline",

@@ -4,6 +4,7 @@ import { listRoutines } from "@/lib/routines";
 import { requireSessionUserId } from "@/lib/auth-session";
 import { getI18n } from "@/lib/i18n/server";
 import { RoutineCardMenu } from "@/components/routine-card-menu";
+import { RoutineFiles } from "@/components/routine-files";
 
 export default async function RoutinesPage() {
   const userId = await requireSessionUserId();
@@ -21,6 +22,8 @@ export default async function RoutinesPage() {
           {t("routines.create")}
         </Link>
       </div>
+
+      <RoutineFiles key={userId} ownerId={userId} routines={routines.map(({ id, title, exercise_count }) => ({ id, title, exercise_count }))} />
 
       {routines.length === 0 ? (
         <p className="mt-8 text-zinc-500">{t("routines.list.empty")}</p>

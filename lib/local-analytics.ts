@@ -2,6 +2,7 @@ import type { DurationRecordDirection, ExerciseType } from "@/schema/types";
 import type { LoggedWorkout } from "@/lib/workout-sync";
 import type { OfflineCatalogExercise } from "@/lib/offline-store";
 import type { PreviousPerformance } from "@/lib/previous-performance";
+import { recentSessions, summarizeSession, type ProgressionSession } from "./progression";
 import {
   bestRecordCandidates,
   compareRecordCandidates,
@@ -429,16 +430,24 @@ export function computeRecentExerciseIds(workouts: LoggedWorkout[], limit = 12):
 export function mergeLocalPreviousPerformances(
   serverPrevious: Record<string, PreviousPerformance> | undefined,
   workouts: LoggedWorkout[],
+  ownerId: string,
 ): Record<string, PreviousPerformance> {
   const merged: Record<string, PreviousPerformance> = { ...(serverPrevious ?? {}) };
   const finished = workouts
-    .filter((w) => w.ended_at !== null)
-    .sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime());
+    .filter((w) => w.owner_id === ownerId && w.ended_at !== null)
+    .sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime() || b.id.localeCompare(a.id));
 
   const seenLocally = new Set<string>();
+  const sessions = new Map<string, ProgressionSession[]>();
   for (const workout of finished) {
     const workoutDate = new Date(workout.started_at);
+    const byTemplate = new Map<string, LoggedWorkout["exercises"][number]["sets"]>();
     for (const ex of workout.exercises) {
+      if ((sessions.get(ex.template_id)?.length ?? 0) < 2) {
+        const sets = byTemplate.get(ex.template_id);
+        if (sets) sets.push(...ex.sets);
+        else byTemplate.set(ex.template_id, [...ex.sets]);
+      }
       if (seenLocally.has(ex.template_id)) continue;
       const completed = ex.sets.filter((s) => s.completed_at !== null);
       if (completed.length === 0) continue;
@@ -460,6 +469,21 @@ export function mergeLocalPreviousPerformances(
       }
       seenLocally.add(ex.template_id);
     }
+    for (const [id, sets] of byTemplate) {
+      const recent = sessions.get(id) ?? [];
+      const summary = summarizeSession(workout.id, workoutDate, sets);
+      if (summary) sessions.set(id, [...recent, summary]);
+    }
+  }
+  const localIds = new Set(finished.map(w => w.id));
+  for (const [id, performance] of Object.entries(merged)) {
+    const cached = serverPrevious?.[id]?.progression ?? [];
+    const local = sessions.get(id) ?? [];
+    if (!cached.length && !local.length) continue;
+    merged[id] = {
+      ...performance,
+      progression: recentSessions([...cached.filter(s => !localIds.has(s.workoutId)), ...local]),
+    };
   }
   return merged;
 }

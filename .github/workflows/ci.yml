@@ -1,11 +1,11 @@
 name: CI
 
-# Every push to main is guarded: typecheck, lint and the production build, plus
+# Pushes to main and integration/forte run typecheck, lint and the production build, plus
 # the full verification suite on BOTH supported database dialects, plus the
 # critical path in a real browser.
 on:
   push:
-    branches: [main]
+    branches: [main, integration/forte]
   pull_request:
     branches: [main]
 

@@ -8,6 +8,21 @@ import type { Messages } from "../../index";
  * the form with Intl.PluralRules for the active locale.
  */
 export const logger = {
+  "logger.progression.weight": "建议 {kg} 公斤 × {reps} 次",
+  "logger.progression.assisted": "建议辅助 {kg} 公斤 × {reps} 次",
+  "logger.progression.reps": "建议每组 {count} 次",
+  "logger.progression.return": "时隔 {days} 天再次训练",
+  "logger.progression.increase": "连续两次达到目标，可以尝试小幅加重。",
+  "logger.progression.assistance": "连续两次达到目标，可以尝试减少辅助重量。",
+  "logger.progression.extraRep": "连续两次表现稳定，试试每组多做一次。",
+  "logger.progression.range": "每组增加一次，逐步达到目标次数上限。",
+  "logger.progression.repeat": "再完成一次目标，再考虑增加难度。",
+  "logger.progression.short": "上次有些组未达标，先重复已完成的次数。",
+  "logger.progression.failure": "上次练到了力竭，这次先保持原来的强度。",
+  "logger.progression.break": "从轻松的强度开始，根据第一组的感受决定是否沿用之前的数据。",
+  "logger.progression.apply": "应用",
+  "logger.progression.sets": "{count} 组",
+  "logger.progression.applyLabel": "应用到 {count} 个正式组",
   "logger.session": "训练",
   "logger.minimize": "最小化本次训练",
   "logger.exercise.notes": "动作备注",
@@ -34,6 +49,7 @@ export const logger = {
   "logger.finish.finishing": "结束中…",
 
   /* 指标下方的同步状态行。显示哪一种状态由存储区的待同步标记决定。 */
+  "logger.sync.unsaved": "改动尚未保存在本设备上",
   "logger.sync.saved": "已同步 · 所有改动已保存",
   "logger.sync.pending": "已保存在本设备 · 同步中…",
   "logger.sync.offline": "已保存在本设备 · 离线",
