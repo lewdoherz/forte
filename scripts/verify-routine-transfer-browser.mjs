@@ -36,6 +36,13 @@ export async function verifyTransfers({ browser, source, env, baseURL, pool }) {
   try {
     await source.goto("/routines");
     await button(source, "Export routines").click();
+    // Only the exercise picker can collapse its header in short windows.
+    const originalSize = source.viewportSize();
+    await source.setViewportSize({ width: 865, height: 220 });
+    await source.waitForFunction(() => document.querySelector('[role="dialog"]')?.clientHeight <= 220);
+    await source.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+    await source.setViewportSize(originalSize);
+    await button(source, "Export routines").click();
     for (const title of [/Leg Day/, /Push Day/]) await source.getByRole("checkbox", { name: title }).check();
     const [download] = await Promise.all([
       source.waitForEvent("download"), button(source, "Download Forte JSON (2)").click(),

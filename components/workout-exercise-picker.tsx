@@ -1,7 +1,7 @@
 "use client";
 
 import { useExerciseShelf, Favorite, ShelfControls } from "./exercise-shelf";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ExerciseThumbnail } from "@/components/exercise-media";
 import { ExerciseDetailView } from "@/components/exercise-detail-view";
 import type { VocabularyEntry } from "@/components/exercise-filter-form";
@@ -51,26 +51,12 @@ export function WorkoutExercisePicker({
   const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [inspectingId, setInspectingId] = useState<string | null>(null);
-  const [viewportHeight, setViewportHeight] = useState<number | null>(null);
   const results = useRef<HTMLDivElement>(null);
   const hasFilters = Boolean(filters.q || filters.muscle || filters.equipment.length);
 
   useEffect(() => {
     results.current?.scrollTo({ top: 0 });
   }, [filters]);
-
-  useEffect(() => {
-    const viewport = window.visualViewport;
-    const resize = () => setViewportHeight(viewport?.height ?? window.innerHeight);
-    const initial = window.setTimeout(resize, 0);
-    viewport?.addEventListener("resize", resize);
-    window.addEventListener("resize", resize);
-    return () => {
-      window.clearTimeout(initial);
-      viewport?.removeEventListener("resize", resize);
-      window.removeEventListener("resize", resize);
-    };
-  }, []);
 
   const muscleNames = useMemo(
     () => new Map(muscles.map((entry) => [entry.code, entry.display_name])),
@@ -120,13 +106,6 @@ export function WorkoutExercisePicker({
       return next;
     });
 
-  const panelStyle =
-    viewportHeight === null
-      ? undefined
-      : ({
-          height: `max(0px, calc(${viewportHeight}px - 7rem - env(safe-area-inset-top) - env(safe-area-inset-bottom)))`,
-        } satisfies CSSProperties);
-
   const inspectingExercise = inspectingId ? byId.get(inspectingId) : undefined;
   const inspectingCatalog: OfflineCatalogExercise | null = inspectingExercise
     ? {
@@ -147,11 +126,8 @@ export function WorkoutExercisePicker({
   if (inspectingCatalog) {
     const isSelected = selected.has(inspectingCatalog.id);
     return (
-      <div
-        className="training training-picker-panel flex h-[70dvh] max-h-full min-h-0 w-full flex-col overflow-hidden text-[var(--text-primary)]"
-        style={panelStyle}
-      >
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-4">
+      <div className="training training-picker-panel flex min-h-0 w-full flex-1 flex-col text-[var(--text-primary)]">
+        <div className="min-h-20 flex-1 overflow-y-auto pb-4">
           <ExerciseDetailView
             exercise={inspectingCatalog}
             muscles={muscles}
@@ -256,11 +232,8 @@ export function WorkoutExercisePicker({
   }
 
   return (
-    <div
-      className="training training-picker-panel flex h-[70dvh] max-h-full min-h-0 w-full flex-col overflow-hidden text-[var(--text-primary)]"
-      style={panelStyle}
-    >
-      <div className="min-h-0 shrink space-y-2 overflow-y-auto overscroll-contain border-b border-[var(--border-subtle)] pb-3">
+    <div className="training training-picker-panel training-picker-browser min-h-0 w-full flex-1 text-[var(--text-primary)]">
+      <div className="training-picker-filters min-h-0 min-w-0 space-y-2 overflow-y-auto border-b border-[var(--border-subtle)] pb-3">
         <label className="block">
           <span className="sr-only">{t("training.picker.search")}</span>
           <input
@@ -350,7 +323,7 @@ export function WorkoutExercisePicker({
         </div>
       </div>
 
-      <div ref={results} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={results} className="min-h-0 min-w-0 overflow-y-auto">
         {recentVisible.length > 0 ? (
           <div className="border-b border-[var(--border-subtle)] pb-2 pt-2">
             <p className="px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
@@ -380,9 +353,9 @@ export function WorkoutExercisePicker({
         )}
       </div>
 
-      <div className="sticky bottom-0 z-10 grid shrink-0 grid-cols-[auto_1fr] gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
+      <div className="training-picker-actions grid grid-cols-[auto_1fr] gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] pt-3 pb-[max(0.25rem,env(safe-area-inset-bottom))]">
         {onGroup && selectedIds.length >= 2 && (
-          <button type="button" className="col-span-2 min-h-11 rounded-xl bg-[var(--accent-soft-bg)] px-3 text-sm font-semibold text-[var(--accent-text)]"
+          <button type="button" className="training-picker-group col-span-2 min-h-11 rounded-xl bg-[var(--accent-soft-bg)] px-3 text-sm font-semibold text-[var(--accent-text)]"
             onClick={() => onGroup(selectedIds)}>{t("bulk.group")}</button>
         )}
         <button

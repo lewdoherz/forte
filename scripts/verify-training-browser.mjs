@@ -39,6 +39,8 @@ export async function verifyTraining({ page, context, pool, owner, baseURL, queu
   await page.goto("/routines/new");
 
   await page.getByRole("button", { name: /Add exercise/i }).click();
+  const originalSize = page.viewportSize();
+  await page.setViewportSize({ width: 865, height: 351 });
   const picker = page.locator(".training-picker-panel");
   const equipment = picker.locator("select").nth(1);
   await equipment.selectOption({ label: "Barbell" });
@@ -49,7 +51,9 @@ export async function verifyTraining({ page, context, pool, owner, baseURL, queu
   await picker.getByRole("button", {name: "Remove Barbell filter"}).click();
   await picker.getByRole("button", { name: "Recent", exact: true }).click();
   await picker.getByRole("button", { name: /^Select / }).first().click();
+  await fit();
   await picker.getByRole("button", { name: "Add as superset", exact: true }).click();
+  await page.setViewportSize(originalSize);
   await page.getByRole("button", { name: "+ Add set", exact: true }).first().click();
   const fields = page.locator('input[inputmode="decimal"],input[inputmode="numeric"]');
   await fields.nth(0).fill("42");

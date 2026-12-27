@@ -7,6 +7,42 @@ import { chromium } from "playwright";
 const browser = await chromium.launch();
 const baseURL = "https://forte.invalid";
 
+// The K50 can render every row in the DOM while the filters and footer leave
+// zero tappable pixels. Exercise the actual button and keep the draft open.
+async function pickAcrossResize(page) {
+  const original = page.viewportSize();
+  const dialog = page.getByRole("dialog");
+  const search = dialog.getByRole("searchbox");
+  const row = dialog.getByRole("button", { name: "Select 21s Bicep Curl", exact: true }).first();
+  const selected = dialog.getByRole("button", { name: "Deselect 21s Bicep Curl", exact: true }).first();
+  const add = dialog.getByRole("button", { name: "Add 1 exercise", exact: true });
+  await page.setViewportSize({ width: 865, height: 303 });
+  await search.fill("21s");
+  await row.click({ timeout: 3500 });
+  await page.setViewportSize({ width: 360, height: 340 });
+  assert.equal(await search.inputValue(), "21s");
+  await selected.click();
+  await row.click();
+  // With the real landscape keyboard, the K50 has only 90 CSS pixels left.
+  await page.setViewportSize({ width: 865, height: 90 });
+  const inView = async (locator) => locator.evaluate((element) => {
+    const rect = element.getBoundingClientRect();
+    return element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  });
+  await page.waitForFunction(() => document.querySelector('[role="dialog"]')?.clientHeight <= 90);
+  assert(await inView(search), "Search hidden by keyboard");
+  assert(await inView(add), "Add hidden by keyboard");
+  assert(await inView(selected), "Selected exercise hidden by keyboard");
+  await page.setViewportSize({ width: 568, height: 240 });
+  await page.waitForFunction(() => document.querySelector('[role="dialog"]')?.clientHeight > 180);
+  const name = await selected.getByText("21s Bicep Curl", { exact: true }).boundingBox();
+  assert(name && name.height < 60, "Exercise name collapsed into a column of letters");
+  await page.setViewportSize({ width: 865, height: 351 });
+  await add.click();
+  await dialog.waitFor({ state: "hidden" });
+  await page.setViewportSize(original);
+}
+
 async function checkGuestRoutine(page) {
   const click = (pattern) => page.getByText(pattern).filter({ visible: true }).first().click();
   const reps = page.getByLabel("Reps", { exact: true });
@@ -15,8 +51,8 @@ async function checkGuestRoutine(page) {
   await click(/Create routine/i);
   await page.locator("input:visible").first().fill("Forte QA routine");
   await click(/Add exercise$/i);
-  await click(/^21s Bicep Curl$/i);
-  await click(/Add 1 exercise/i);
+  await pickAcrossResize(page);
+  assert.equal(await page.locator("input:visible").first().inputValue(), "Forte QA routine");
   await target.fill("12");
   await reps.fill("9");
   await page.getByRole("button", { name: "Create routine", exact: true }).click();
@@ -303,9 +339,7 @@ async function verify(platform, colorScheme) {
     await page.getByText(/Start empty workout/i).first().click();
     await page.getByText(/Add exercise$/i).first().click();
     const exercise = page.getByText("21s Bicep Curl", { exact: true }).first();
-    await exercise.click();
-    await page.getByText("Add 1 exercise", { exact: true }).click();
-    await page.getByText("Add 1 exercise", { exact: true }).waitFor({ state: "hidden" });
+    await pickAcrossResize(page);
     await exercise.waitFor();
     await page.reload();
     await page.getByText(/Resume workout/i).first().click();

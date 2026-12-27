@@ -28,8 +28,11 @@ export in the same fixture without contacting a server.
 
 ### Build metadata
 
-The Android candidate is 1.3.0-integration.6 build 16. It follows
-1.3.0-integration.5 build 15 with the same application ID and signing identity.
+The Android candidate is 1.3.0-integration.7 build 17. It follows
+1.3.0-integration.6 build 16 with the same application ID and signing identity.
+Rotating the phone keeps the active editor and unsaved changes in memory.
+The offline exercise picker adapts to short landscape windows and the keyboard.
+The hosted picker needs the corresponding web update.
 The offline calendar previews the next seven days. It can suggest a free date,
 undo the last change and copy eligible sessions to the following week once.
 A matching hosted update enables the same calendar changes online and improves

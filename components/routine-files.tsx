@@ -149,7 +149,7 @@ export function RoutineFiles({ ownerId, routines, exportOnly = false }: {
         <Modal
           title={t(exporting ? "routines.files.export" : "routines.files.import")}
           variant="training"
-          panelClassName="training-picker-modal max-w-md"
+          panelClassName="training-files-modal max-w-md"
           onClose={() => { if (!busy) { setDialog(null); setError(""); } }}
         >
           <p className="mt-1 text-sm text-[var(--text-muted)]">
