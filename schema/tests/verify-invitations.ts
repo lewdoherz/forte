@@ -2,7 +2,17 @@ import assert from "node:assert/strict";
 import { createTestDatabase } from "./harness";
 import { INVITATION_HEADER, invitationProof, manageInvitation } from "../../lib/invitations";
 
-delete process.env.EMAIL_API_KEY;
+// A mail provider can reject the message after a successful registration.
+// Exercise that case deterministically without sending to a real service.
+process.env.EMAIL_API_KEY = "re_invitation_fixture";
+process.env.EMAIL_FROM = "Forte <test@example.test>";
+const originalFetch = globalThis.fetch;
+let rejectedMail = 0;
+globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0]) => {
+  assert.equal(input instanceof Request ? input.url : String(input), "https://api.resend.com/emails");
+  rejectedMail++;
+  return Response.json({ message: "mail rejected by fixture" }, { status: 401 });
+}, originalFetch);
 const { createAuth } = await import("../../lib/auth");
 const { db, query, close, dialect } = await createTestDatabase();
 const auth = createAuth(db);
@@ -65,8 +75,12 @@ try {
   assert(await db.selectFrom("verification").where("identifier", "=", proof.identifier).select("id").executeTakeFirst());
   console.log("PASS failed credential insert rolls back the account and invitation claim");
 
+  assert.equal(rejectedMail, 0);
   const results = await Promise.all([post(email.toUpperCase(), valid), post(email, valid)]);
+  assert.equal(rejectedMail, 1);
   assert.equal(results.filter(r => r.ok).length, 1);
+  assert(results.find(r => r.ok)?.headers.get("set-cookie")?.includes("session_token="));
+  console.log("PASS rejected verification mail preserves the invited signup response and session cookie");
   const account = await db.selectFrom("app_user").selectAll().execute();
   assert.equal(account.length, 1);
   assert.equal(account[0].email, email);
@@ -81,5 +95,6 @@ try {
   assert.equal(login.user.id, account[0].id);
   console.log("PASS concurrent registration creates one identity, replay denied and existing sign-in preserved (" + dialect + ")");
 } finally {
+  globalThis.fetch = originalFetch;
   await close();
 }

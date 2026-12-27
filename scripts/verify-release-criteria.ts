@@ -5,7 +5,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dataDir = join(root, ".pgdata-release-verify");
@@ -98,7 +98,10 @@ try {
   // Use Node.js (matching Vercel production runtime) to verify the exact digest path.
   const nodeBin = process.platform === "win32" ? "C:\\Program Files\\nodejs\\node.exe" : "node";
   server = await startServer(
-    [nodeBin, join(root, "node_modules", "next", "dist", "bin", "next"), "start", "-p", String(APP_PORT)],
+    [
+      nodeBin, "--import", pathToFileURL(join(root, "schema/tests/reject-verification-mail.mjs")).href,
+      join(root, "node_modules", "next", "dist", "bin", "next"), "start", "-p", String(APP_PORT),
+    ],
     {
       NODE_ENV: "production",
       DATABASE_URL,

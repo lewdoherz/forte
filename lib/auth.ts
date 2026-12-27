@@ -1,4 +1,5 @@
-import { getCurrentAdapter, queueAfterTransactionHook } from "@better-auth/core/context";
+import { getCurrentAdapter, queueAfterTransactionHook, tryGetCurrentAuthEndpointContext } from "@better-auth/core/context";
+import { log } from "./log";
 import { invitationProof, INVITATION_HEADER } from "./invitations";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -167,6 +168,9 @@ export function createAuth(instance: Kysely<Database>) {
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
         if (isPlaceholderEmail(user.email)) return;
+        // A rejected first email must not turn an already committed signup into
+        // an error response. Leave explicit resend and contact changes alone.
+        const signup = tryGetCurrentAuthEndpointContext()?.path === "/sign-up/email";
         await queueAfterTransactionHook(async () => {
           await sendEmail({
             to: user.email,
@@ -176,7 +180,7 @@ export function createAuth(instance: Kysely<Database>) {
               locale: await recipientLocale(instance, user.id),
             }),
           });
-        });
+        }, signup ? { onError: () => log.error("signup.verification_email.failed") } : undefined);
       },
     },
     user: {

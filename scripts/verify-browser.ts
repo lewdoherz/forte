@@ -122,6 +122,7 @@ const pg = adminUrl ? null : new EmbeddedPostgres({
   // itself is left alone on purpose: changing it would change collation and with
   // it the order of anything sorted by text.
   initdbFlags: ["--encoding=UTF8"],
+  postgresFlags: ["-h", "127.0.0.1"],
 });
 
 if (pg) {
@@ -180,7 +181,10 @@ try {
   // wrapper would be the only process we hold a handle to, and killing it leaves
   // the server itself running (and holding this script's stdout open).
   server = await startServer(
-    [process.execPath, join(root, "node_modules", "next", "dist", "bin", "next"), "start"],
+    [
+      process.execPath, "--preload", join(root, "schema/tests/reject-verification-mail.mjs"),
+      join(root, "node_modules", "next", "dist", "bin", "next"), "start", "-H", "127.0.0.1",
+    ],
     {
       NODE_ENV: "production",
       PORT: String(APP_PORT),
@@ -514,6 +518,11 @@ try {
   await page.getByRole("button", { name: /create account|sign up/i }).click();
   await page.waitForURL(`${APP_URL}/`, { timeout: 30_000 });
   await page.waitForSelector('h1:text-is("Dashboard")', { timeout: 20_000 });
+  const invited = await localeClient.query(
+    "select email_verified from app_user where email = $1", [SECOND_EMAIL],
+  );
+  check("a rejected verification message leaves one signed-in, unverified account",
+    invited.rows.length === 1 && invited.rows[0].email_verified === false);
   const secondUser = await text(page);
   check(
     "a second account starts with no workout of its own",

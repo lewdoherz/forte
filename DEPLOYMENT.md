@@ -300,11 +300,11 @@ email locks a user out while the request still looks successful.
 verified at resend.com/domains. Until one is verified, Resend's shared
 `onboarding@resend.dev` sender works but delivers **only to the Resend account
 owner's own address** — any other recipient is rejected with a 403 that names the
-restriction. Sign-up is unaffected either way: Better Auth dispatches the
-verification mail as a background task, so a rejected send is recorded as
-`Failed to run background task` and the account is still created normally. Worth
-knowing before inviting anyone: their verification and reset mail will not arrive,
-and nothing in the UI will say so.
+restriction. Forte sends the first verification message after registration
+commits. If delivery fails, Forte logs `signup.verification_email.failed`
+without the recipient or link. The new account stays signed in and unverified.
+The user can request another message from Account after delivery is restored.
+Check the sender before inviting users so they can also recover passwords.
 
 **Deletion cascades.** Better Auth removes the `app_user` row; sessions, accounts,
 routines, workouts and sets follow through the cascades in 0004 and the ownership
