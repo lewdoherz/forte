@@ -1,7 +1,7 @@
 "use client";
 
 import { ForteWordmark } from "@/components/forte-mark";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
@@ -30,6 +30,11 @@ function signInErrorKey(error: unknown): MessageKey {
   }
 }
 
+// A worker-controlled navigation can lose the native marker on the server.
+// WebView exposes it for the lifetime of this document, including after Connect.
+const subscribeToUserAgent = () => () => {};
+const hasOfflineChoice = () => navigator.userAgent.includes("ForteOfflineChoice/1");
+
 export function SignInForm({
   providers = [],
   offlineChoice = false,
@@ -40,6 +45,9 @@ export function SignInForm({
   socialError?: boolean;
 }) {
   const router = useRouter();
+  const showOfflineChoice = useSyncExternalStore(
+    subscribeToUserAgent, hasOfflineChoice, () => offlineChoice,
+  );
   const { t } = useI18n();
   const [errorKey, setErrorKey] = useState<MessageKey | null>(
     socialError ? "auth.error.socialFailed" : null,
@@ -146,7 +154,7 @@ export function SignInForm({
         {t("auth.forgotPassword.title")}
       </Link>
 
-      {offlineChoice && (
+      {showOfflineChoice && (
         <a href="/offline-app?mode=local" className="inline-flex min-h-11 items-center text-sm font-medium underline">
           {t("auth.signIn.offline")}
         </a>

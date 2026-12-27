@@ -270,10 +270,9 @@ public final class MainActivity extends ComponentActivity {
             if (bundled != null) return bundled;
         }
 
-        // 2. Serve the bundled offline-first app shell immediately for `/offline-app`
-        //    (explicit fallback after a network error) or for any app route while offline.
-        //    Never trap live routes (`/`, `/account`, `/sign-in`, etc.) in offline mode when online.
-        if ("/offline-app".equals(path) || (isMainFrame && isOfflineNavigableAppPath(path) && (offlineByChoice || isOfflineNow()))) {
+        // A warm fetch needs the server's cookie-free HTML and X-Forte-Offline-Shell marker.
+        boolean offlineRoute = isMainFrame && isOfflineNavigableAppPath(path) && (offlineByChoice || isOfflineNow());
+        if (OfflineShell.useBundledDocument(isMainFrame, path, offlineRoute)) {
             WebResourceResponse shell = openBundledResponse(BUNDLE_ROOT + "/offline-app.html", "text/html");
             if (shell != null) return shell;
         }
@@ -323,7 +322,6 @@ public final class MainActivity extends ComponentActivity {
                 return;
             }
             offlineByChoice = false;
-            web.setNetworkAvailable(true);
             web.loadUrl(BuildConfig.FORTE_ORIGIN);
         });
         offlineActions.addView(connect);
@@ -427,6 +425,10 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void loadBundledOfflineApp() {
+        loadBundledOfflineApp(null);
+    }
+
+    private void loadBundledOfflineApp(String query) {
         if (web == null || !hasBundledAsset(BUNDLE_ROOT + "/offline-app.html")) {
             showError();
             return;
@@ -438,8 +440,10 @@ public final class MainActivity extends ComponentActivity {
         // A registered worker can answer a navigation before shouldInterceptRequest.
         // Keep the packaged document on the original HTTPS storage origin.
         String base = BuildConfig.FORTE_ORIGIN + "/offline-app";
+        if (query != null && !query.isEmpty()) base += "?" + query;
         try {
-            web.loadDataWithBaseURL(base, readBundledText(BUNDLE_ROOT + "/offline-app.html"), "text/html", "UTF-8", base);
+            String html = OfflineShell.document(readBundledText(BUNDLE_ROOT + "/offline-app.html"), offlineByChoice);
+            web.loadDataWithBaseURL(base, html, "text/html", "UTF-8", base);
         } catch (IOException failure) {
             showError();
         }
@@ -448,7 +452,6 @@ public final class MainActivity extends ComponentActivity {
     private void workOffline() {
         if (web == null || isFinishing() || isDestroyed()) return;
         offlineByChoice = true;
-        web.setNetworkAvailable(false);
         String current = web.getUrl();
         if (current != null && "/offline-app".equals(Uri.parse(current).getPath())) {
             offlineActions.setVisibility(View.VISIBLE);
@@ -903,7 +906,6 @@ public final class MainActivity extends ComponentActivity {
         web = new WebView(this);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
         content.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (offlineByChoice) web.setNetworkAvailable(false);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -946,9 +948,16 @@ public final class MainActivity extends ComponentActivity {
                     if (request.isForMainFrame() && request.hasGesture() && sameOrigin(url)) connect.performClick();
                     return true;
                 }
-                if (HK_ORIGIN && request.isForMainFrame() && request.hasGesture() && sameOrigin(url)
-                        && "/offline-app".equals(url.getPath()) && "mode=local".equals(url.getQuery())) {
+                // Handle the link before a controlling worker can return its
+                // uncached-page fallback. Keep the origin and any resume ID.
+                OfflineShell.Route target = OfflineShell.route(sameOrigin(url), request.isForMainFrame(),
+                        request.getMethod(), url.getPath(), url.getEncodedQuery(), HK_ORIGIN, request.hasGesture());
+                if (target == OfflineShell.Route.LOCAL_ONLY) {
                     workOffline();
+                    return true;
+                }
+                if (target == OfflineShell.Route.PACKAGED) {
+                    loadBundledOfflineApp(url.getEncodedQuery());
                     return true;
                 }
                 if (request.isForMainFrame() && nativeRoute(url)) return true;

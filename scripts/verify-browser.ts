@@ -204,8 +204,27 @@ try {
   const context = await browser.newContext({ baseURL: APP_URL });
   const page = await context.newPage();
 
+  // After Connect the server can see a normal browser while the WebView
+  // still advertises its native offline action to the loaded document.
+  const nativePage = await context.newPage();
+  await nativePage.addInitScript(() => {
+    Object.defineProperty(navigator, "userAgent", {
+      value: navigator.userAgent + " ForteOfflineChoice/1",
+    });
+  });
+  const nativeResponse = await nativePage.goto("/sign-in");
+  const offlineAction = 'a[href="/offline-app?mode=local"]';
+  check("the test navigation starts without a server-rendered offline action",
+    !!nativeResponse && !(await nativeResponse.text()).includes('href="/offline-app?mode=local"'));
+  await nativePage.locator(offlineAction).waitFor({ state: "visible" });
+  check("the native sign-in page restores Work offline after Connect",
+    await nativePage.locator(offlineAction).count() === 1);
+  await nativePage.close();
+
   // ---- sign in -------------------------------------------------------------
   await page.goto("/sign-in");
+  check("ordinary browser sign-in omits the native offline action",
+    await page.locator(offlineAction).count() === 0);
   await page.locator('input[name="email"]').fill(DEMO_EMAIL);
   await page.locator('input[name="password"]').fill(DEMO_PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();

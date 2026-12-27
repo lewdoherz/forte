@@ -28,8 +28,11 @@ export in the same fixture without contacting a server.
 
 ### Build metadata
 
-The invitation-only candidate is 1.3.0-integration.4 build 14. It follows
-1.3.0-integration.3 build 13 with the same application ID and signing identity.
+The Android candidate is 1.3.0-integration.5 build 15. It follows
+1.3.0-integration.4 build 14 with the same application ID and signing identity.
+The offline dashboard opens from the packaged app even if its cached page is
+missing. After **Work offline** and **Connect**, the app detects later network
+changes automatically. The updated sign-in page offers **Work offline** again.
 Use a server with invitation-only registration and the shared HTTP password
 challenge removed before testing online sign-in. See the
 [server rollout order](../DEPLOYMENT.md#server-and-client-rollout).
