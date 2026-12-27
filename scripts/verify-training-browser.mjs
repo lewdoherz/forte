@@ -76,6 +76,58 @@ export async function verifyTraining({ page, context, pool, owner, baseURL, queu
   await page.waitForFunction(([k,d]) => JSON.parse(localStorage.getItem(k))?.dates[d], [key, tomorrow]);
   assert.equal((await read()).dates[today], null);
   assert.equal((await read()).dates[tomorrow], lift.id);
+  const agenda = plan.locator("[data-planned]");
+  const undo = button("Undo last change");
+  assert.equal(await agenda.count(), 2);
+  const movedPlan = await read();
+  const copyWeek = async () => {
+    const preview = plan.locator("details");
+    await preview.locator("summary").click();
+    const dates = await preview.locator("time").evaluateAll(items => items.map(el => el.dateTime));
+    assert.equal(dates.length, 1);
+    assert.equal(Date.parse(dates[0]) - Date.parse(tomorrow), 7 * 86400_000);
+    assert.deepEqual(await read(), movedPlan);
+    await fit();
+    await capture("copy-week");
+    await button("Add 1 session").click();
+    assert.equal(await preview.count(), 0);
+    assert.deepEqual(await read(), { ...movedPlan, dates: { ...movedPlan.dates, [dates[0]]: lift.id } });
+    await undo.click();
+    assert.deepEqual(await read(), movedPlan);
+  };
+  await undo.click();
+  await plan.getByText("Change undone").waitFor();
+  assert.deepEqual((await read()).dates, {});
+  assert.equal(await agenda.count(), 1);
+  await button("Move session").click();
+  assert.deepEqual(await read(), movedPlan);
+  await copyWeek();
+  console.log("PASS year-safe copy preview, single insert and undo without changing the repeat");
+  await button("Close calendar").click();
+  assert.equal(await agenda.count(), 1);
+  assert.equal(await agenda.first().getAttribute("data-planned"), tomorrow);
+  await agenda.first().click();
+  assert.equal(await plan.locator('.plan-cell[aria-pressed="true"]').getAttribute("data-date"), tomorrow);
+  await plan.locator("h3[tabindex]").evaluate(el => {
+    if (el !== document.activeElement) throw new Error("Day editor did not receive focus");
+  });
+  await fit();
+  await capture("agenda-mobile");
+  // A peer edit supersedes the one-step undo. Do not erase the newer plan.
+  await plan.getByLabel("Weekly goal in training days").selectOption("2");
+  await undo.waitFor();
+  const peer = await context.newPage();
+  try {
+    await peer.goto("/");
+    await peer.evaluate(k => {
+      const plan = JSON.parse(localStorage.getItem(k));
+      localStorage.setItem(k, JSON.stringify({ ...plan, goal: 6 }));
+    }, key);
+    await plan.getByText(/plan changed elsewhere/).waitFor();
+    assert.equal(await undo.count(), 0);
+    assert.equal((await read()).goal, 6);
+  } finally { await peer.close(); }
+  console.log("PASS next week, direct day selection, undo of a move and protection against another tab");
   await plan.getByLabel("Weekly goal in training days").selectOption("4");
   await button("Previous month").click();
   await button("Today").click();
@@ -115,6 +167,25 @@ export async function verifyTraining({ page, context, pool, owner, baseURL, queu
   await button("Plan week").click();
   await start.waitFor();
   assert.deepEqual(await read(), saved);
+  assert.equal(await agenda.count(), 1);
+  await agenda.first().click();
+  await button("Clear this day").click();
+  assert.equal(await agenda.count(), 0);
+  await undo.click();
+  assert.deepEqual(await read(), saved);
+  await button("Today").click();
+  await capture("agenda-offline");
+  await button("Move session").click();
+  await plan.locator("details summary").click();
+  await button("Add 1 session").click();
+  const withCopy = await read();
+  assert.equal(Object.keys(withCopy.dates).filter(d => withCopy.dates[d] === lift.id).length, 2);
+  await undo.click();
+  await move.fill(today);
+  await button("Move session").click();
+  await start.waitFor();
+  assert.deepEqual(await read(), saved);
+  console.log("PASS offline calendar undo restores weekly rule and exceptions exactly");
   await plan.getByLabel("Weekly goal in training days").selectOption("5");
   await page.reload();
   await button("Plan week").click();
@@ -143,6 +214,7 @@ export async function verifyTraining({ page, context, pool, owner, baseURL, queu
   await context.addCookies([{ name: "forte_locale", value: "zh-CN", url: baseURL }]);
   await page.goto("/");
   await button("安排训练").click();
+  await plan.getByText("未来 7 天").waitFor();
   await plan.scrollIntoViewIfNeeded();
   await fit();
   await capture("plan-zh");

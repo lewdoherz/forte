@@ -83,6 +83,46 @@ export function scheduled(plan: TrainingPlan, day: string): string | null {
   return rule && rule.from <= day ? rule.id : null;
 }
 
+/** The next seven civil dates, excluding today's separate start action. */
+export function upcomingWeek(plan: TrainingPlan, today: string) {
+  const result: { date: string; id: string }[] = [];
+  for (let offset = 1; offset <= 7; offset++) {
+    const date = shiftDay(today, offset);
+    const id = scheduled(plan, date);
+    if (id) result.push({ date, id });
+  }
+  return result;
+}
+
+/** One-off copies for the week following the selected Monday–Sunday week.
+ * A deliberately cleared day is occupied even though it has no routine.
+ * Returning only the additions keeps preview and save on the same decisions. */
+export function weekAdditions(
+  plan: TrainingPlan, selected: string, today: string, available: ReadonlySet<string>,
+) {
+  const additions: Record<string, string> = {};
+  const start = monday(selected);
+  if (start < monday(today)) return additions;
+  for (let offset = 0; offset < 7; offset++) {
+    const source = shiftDay(start, offset);
+    const id = scheduled(plan, source);
+    if (!id || !available.has(id)) continue;
+    const dest = shiftDay(source, 7);
+    if (!Object.hasOwn(plan.dates, dest) && !scheduled(plan, dest)) additions[dest] = id;
+  }
+  return additions;
+}
+
+/** Suggest a free day, never replacing a repeating session or a one-off move. */
+export function suggestMove(plan: TrainingPlan, from: string, today: string) {
+  const start = from < today ? today : shiftDay(from, 1);
+  for (let offset = 0; offset < 14; offset++) {
+    const date = shiftDay(start, offset);
+    if (!scheduled(plan, date)) return date;
+  }
+  return "";
+}
+
 export function setDay(plan: TrainingPlan, day: string, id: string | null, repeat: boolean) {
   if (!isDay(day)) throw Error("invalid_day");
   const dates = { ...plan.dates };

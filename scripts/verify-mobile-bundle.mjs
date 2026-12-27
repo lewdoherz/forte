@@ -55,6 +55,17 @@ async function checkTraining(page) {
   await card.locator('input[name="weekly"]').check();
   await card.getByRole("button", { name: "Save plan", exact: true }).click();
   await card.getByText("Plan saved").waitFor();
+  const upcoming = card.locator("[data-planned]");
+  await upcoming.click();
+  const nextDate = await upcoming.getAttribute("data-planned");
+  assert.equal(await card.locator('.plan-cell[aria-pressed="true"]').getAttribute("data-date"), nextDate);
+  await card.getByRole("button", { name: "Clear this day" }).click();
+  assert.equal(await upcoming.count(), 0);
+  await card.getByRole("button", { name: "Undo last change" }).click();
+  await card.getByText("Change undone").waitFor();
+  assert.equal(await upcoming.getAttribute("data-planned"), nextDate);
+  await card.getByRole("button", { name: "Close calendar" }).click();
+  await card.getByText(/Up next/).waitFor();
   await page.reload();
   await open();
   await card.getByText("Today ✓ Completed").waitFor();
@@ -71,6 +82,15 @@ async function checkTraining(page) {
   await open();
   await card.getByRole("button", { name: "End weekly repeat from this day" }).click();
   await card.getByText("No routine planned").waitFor();
+  await card.locator('select[name="routine"]').selectOption({ label: "Forte QA routine" });
+  await card.getByRole("button", { name: "Save plan", exact: true }).click();
+  await card.locator("details summary").click();
+  await card.getByRole("button", { name: "Add 1 session" }).click();
+  assert.equal(await upcoming.count(), 1);
+  await card.getByRole("button", { name: "Undo last change" }).click();
+  assert.equal(await upcoming.count(), 0);
+  await card.getByText("Today ✓ Completed").waitFor();
+  await card.getByRole("button", { name: "Clear this day" }).click();
   await page.reload();
 }
 

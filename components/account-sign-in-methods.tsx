@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useAuthFormReady } from "@/components/use-auth-form";
 import { authClient } from "@/lib/auth-client";
 import { useI18n } from "@/lib/i18n/context";
 import { providerNames, type SocialProviderId } from "@/lib/social-auth";
@@ -28,6 +29,7 @@ export function AccountSignInMethods({
 }) {
   const router = useRouter();
   const { t } = useI18n();
+  const ready = useAuthFormReady();
   const pending = useRef(false);
   const [loading, setLoading] = useState<SocialProviderId | null>(null);
   const [failed, setFailed] = useState(socialError);
@@ -141,7 +143,7 @@ export function AccountSignInMethods({
         <p className="mt-3 text-sm text-zinc-600">{t("account.methods.passwordNeedsEmail")}</p>
       )}
       {missingContactEmail ? (
-        <form onSubmit={requestContactEmail} className="mt-4 space-y-3 rounded-md border border-zinc-200 p-4">
+        <form method="post" onSubmit={requestContactEmail} className="mt-4 space-y-3 rounded-md border border-zinc-200 p-4">
           <p className="text-sm text-zinc-600">{t("account.methods.addEmailDescription")}</p>
           <label htmlFor="recovery-contact-email" className="block space-y-1">
             <span className="text-sm font-medium">{t("account.methods.contactEmail")}</span>
@@ -158,7 +160,7 @@ export function AccountSignInMethods({
           </label>
           <button
             type="submit"
-            disabled={loading !== null || emailStatus === "sending"}
+            disabled={!ready || loading !== null || emailStatus === "sending"}
             className="min-h-11 rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium hover:bg-zinc-50 disabled:opacity-60"
           >
             {t(emailStatus === "sending" ? "account.methods.emailSending" : "account.methods.sendEmailVerification")}

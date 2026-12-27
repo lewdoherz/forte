@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useFormStatus } from "react-dom";
 import { useI18n } from "@/lib/i18n/context";
 import {
   asDate, blankPlan, goalStreak, localDay, monthGrid, moveDay, planKey, readPlan, scheduled,
-  setDay, shiftDay, shiftMonth, trainingWeek, weekday,
+  setDay, shiftDay, shiftMonth, suggestMove, trainingWeek, upcomingWeek, weekAdditions, weekday,
   type TrainingPlan, type TrainingSession,
 } from "@/lib/training-plan";
 
@@ -54,9 +54,11 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
   const { locale, t } = useI18n();
   const [today, setToday] = useState(initialDay);
   const [open, setOpen] = useState(false);
+  const dayHeading = useRef<HTMLHeadingElement>(null);
   const [selected, select] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<"plan.saved" | "plan.conflict" | "plan.error" | "plan.startFailed" | null>(null);
+  const [undo, setUndo] = useState<{ before: string | null; after: string; day: string } | null>(null);
+  const [notice, setNotice] = useState<"plan.saved" | "plan.undone" | "plan.changed" | "plan.conflict" | "plan.error" | "plan.startFailed" | null>(null);
   const key = planKey(owner);
   const raw = useSyncExternalStore(subscribe, useCallback(() => read(key), [key]), () => null);
   const plan = useMemo(() => {
@@ -81,6 +83,9 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
   const matched = (date: string, id: string) => grouped.get(date)?.some(s => s.routineId === id);
   const id = scheduled(schedule, day);
   const current = scheduled(schedule, today);
+  const agenda = upcomingWeek(schedule, today);
+  const additions = open ? weekAdditions(schedule, day, today, new Set(byId.keys())) : {};
+  const newDates = Object.keys(additions);
   const active = current ? byId.get(current) : null;
   const todayDone = current && matched(today, current);
   const streak = goalStreak(sessions, today, schedule.goal);
@@ -108,6 +113,37 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
     select(date === today ? null : date);
   }
 
+  function showAgendaDay(date: string) {
+    setOpen(true);
+    choose(date);
+    // In a narrow layout the editor is below the month grid, off screen.
+    requestAnimationFrame(() => {
+      dayHeading.current?.focus({ preventScroll: true });
+      dayHeading.current?.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  function undoLastEdit() {
+    if (!undo) return;
+    try {
+      // A different tab or a profile switch must never lose a newer plan.
+      if (read(key) !== undo.after) {
+        window.dispatchEvent(new Event(changed));
+        setUndo(null);
+        setNotice("plan.changed");
+        return;
+      }
+      if (undo.before === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, undo.before);
+      window.dispatchEvent(new Event(changed));
+      select(undo.day === today ? null : undo.day);
+      setUndo(null);
+      setNotice("plan.undone");
+    } catch {
+      setNotice("plan.error");
+    }
+  }
+
   function save(next: TrainingPlan) {
     try {
       if (!plan || read(key) !== raw) {
@@ -116,7 +152,10 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
       }
       const json = JSON.stringify(next);
       readPlan(json);
-      localStorage.setItem(key, json);
+      if (json !== raw) {
+        localStorage.setItem(key, json);
+        setUndo({ before: raw, after: json, day });
+      }
       window.dispatchEvent(new Event(changed));
       setNotice("plan.saved");
       return true;
@@ -160,6 +199,27 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
               setSaving(true);
               try { await startOffline(active.id); } catch { setNotice("plan.startFailed"); } finally { setSaving(false); }
             }}>{t("plan.start", { title: active.title })}</button>)}
+        </div>
+      )}
+      {agenda.length > 0 && (
+        <div className="mt-3 min-w-0" role="group" aria-label={t("plan.comingWeek")}>
+          {open && <h3 className="mb-1 text-xs font-semibold text-[var(--text-muted)]">{t("plan.comingWeek")}</h3>}
+          <div className={open ? "grid gap-1 sm:grid-cols-2" : ""}>
+            {agenda.slice(0, open ? agenda.length : 1).map(entry => (
+              <button key={entry.date} type="button" className="plan-upcoming" data-planned={entry.date}
+                aria-pressed={open && day === entry.date}
+                onClick={() => showAgendaDay(entry.date)}>
+                <span className="min-w-0">
+                  <span className="block text-xs font-medium text-[var(--accent-text)]">
+                    {!open && t("plan.upNext") + " · "}
+                    {format(entry.date, { weekday: "short", month: "short", day: "numeric" })}
+                  </span>
+                  <span className="block truncate text-sm font-semibold">{byId.get(entry.id)?.title ?? t("plan.unavailable")}</span>
+                </span>
+                <span aria-hidden="true" className="text-xl text-[var(--accent-text)]">›</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {!plan && <p role="alert" className="mt-3 text-sm">{t("plan.load")}</p>}
@@ -207,7 +267,7 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
             </label>
           </div>
           <div key={[day, id, repeat?.from, repeat?.id].join(":")} className="min-w-0 space-y-3 rounded-xl bg-[var(--bg-canvas)] p-3 sm:p-4">
-            <h3 className="font-semibold">{fullDate(day)}</h3>
+            <h3 ref={dayHeading} tabIndex={-1} className="scroll-mt-20 scroll-mb-60 font-semibold">{fullDate(day)}</h3>
             {grouped.get(day)?.map(s => {
               const time = new Date(s.endedAt).toLocaleTimeString(locale, { timeZone: zone, hour: "2-digit", minute: "2-digit" });
               const label = "✓ " + s.title + " · " + time + " →";
@@ -256,7 +316,7 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
                     } catch { setNotice("plan.conflict"); }
                   }}>
                     <label className="min-w-0 flex-1 basis-36 text-sm">{t("plan.move")}
-                      <input className="mt-1 w-full" type="date" required name="to" min={today} defaultValue={day < today ? today : shiftDay(day, 1)} />
+                      <input className="mt-1 w-full" type="date" required name="to" min={today} defaultValue={suggestMove(plan, day, today)} />
                     </label>
                     <button type="submit" className={button}>{t("plan.moveSave")}</button>
                   </form>
@@ -273,11 +333,45 @@ function Planner({ owner, zone, initialDay, routines, sessions, busy, startActio
                 </div>
               </>
             )}
+            {plan && newDates.length > 0 && (
+              <details className="border-t border-[var(--border-subtle)] pt-2 text-sm">
+                <summary className="min-h-11 cursor-pointer py-3 font-semibold text-[var(--accent-text)]">
+                  {t("plan.copyWeek")}
+                </summary>
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">{t("plan.copyInfo")}</p>
+                <ul className="my-2 divide-y divide-[var(--border-subtle)]">
+                  {newDates.map(date => (
+                    <li key={date} className="flex items-baseline justify-between gap-3 py-2">
+                      <time dateTime={date} className="shrink-0 text-xs">
+                        {format(date, { weekday: "short", month: "short", day: "numeric" })}
+                      </time>
+                      <span className="min-w-0 break-words text-right">{byId.get(additions[date])?.title}</span>
+                    </li>
+                  ))}
+                </ul>
+                <button className={button} type="button" onClick={() => {
+                  if (today !== localDay(new Date(), zone)) {
+                    setToday(localDay(new Date(), zone));
+                    setNotice("plan.changed");
+                    return;
+                  }
+                  save({ ...plan, dates: { ...plan.dates, ...additions } });
+                }}>{t("plan.copyConfirm", { count: newDates.length })}</button>
+              </details>
+            )}
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">{t("plan.device")} {showOffline && t("plan.cached")}</p>
           </div>
         </div>
       )}
-      {notice && <p role="status" className="mt-3 text-sm">{t(notice)}</p>}
+      {open && (notice || undo) && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+          <p role="status">{undo && undo.after !== raw ? t("plan.changed") : notice && t(notice)}</p>
+          {undo && undo.after === raw && (
+            <button className={button} type="button" onClick={undoLastEdit}>{t("plan.undo")}</button>
+          )}
+        </div>
+      )}
+      {!open && notice === "plan.startFailed" && <p role="alert" className="mt-3 text-sm">{t(notice)}</p>}
     </section>
   );
 }

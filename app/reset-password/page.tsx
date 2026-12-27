@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
+import { authTimeout, requestError, useAuthFormReady } from "@/components/use-auth-form";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/lib/i18n/context";
 import type { MessageKey } from "@/lib/i18n";
@@ -34,11 +35,13 @@ function resetPasswordErrorKey(error: unknown): MessageKey {
 function ResetPasswordForm({ token }: { token: string }) {
   const { t } = useI18n();
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null);
+  const ready = useAuthFormReady();
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ready || loading) return;
     setErrorKey(null);
     setLoading(true);
 
@@ -57,10 +60,10 @@ function ResetPasswordForm({ token }: { token: string }) {
       return;
     }
 
-    const { error } = await authClient.resetPassword({ newPassword, token });
+    const result = await authClient.resetPassword({ newPassword, token }, { timeout: authTimeout }).catch(() => null);
 
-    if (error) {
-      setErrorKey(resetPasswordErrorKey(error));
+    if (!result || result.error) {
+      setErrorKey(requestError(result?.error, resetPasswordErrorKey(result?.error), "auth.error.resetUnknown"));
       setLoading(false);
       return;
     }
@@ -86,7 +89,7 @@ function ResetPasswordForm({ token }: { token: string }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className={cardClass}>
+    <form method="post" onSubmit={onSubmit} className={cardClass}>
       <h1 className="text-xl font-semibold">{t("auth.resetPassword.title")}</h1>
 
       {errorKey ? (
@@ -122,10 +125,10 @@ function ResetPasswordForm({ token }: { token: string }) {
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={!ready || loading}
         className="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
       >
-        {loading ? t("common.saving") : t("auth.resetPassword.submit")}
+        {!ready ? t("auth.preparing") : loading ? t("common.saving") : t("auth.resetPassword.submit")}
       </button>
     </form>
   );

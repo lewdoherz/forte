@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
+import { authTimeout, requestError, useAuthFormReady } from "@/components/use-auth-form";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { useI18n } from "@/lib/i18n/context";
 import type { MessageKey } from "@/lib/i18n";
@@ -26,11 +27,13 @@ function forgotPasswordErrorKey(error: unknown): MessageKey {
 export default function ForgotPasswordPage() {
   const { t } = useI18n();
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null);
+  const ready = useAuthFormReady();
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ready || loading) return;
     setErrorKey(null);
     setLoading(true);
 
@@ -46,13 +49,13 @@ export default function ForgotPasswordPage() {
     // Better Auth answers identically for known and unknown addresses, so the
     // confirmation below must not branch on the response — branching would leak
     // whether an account exists.
-    const { error } = await authClient.requestPasswordReset({
+    const result = await authClient.requestPasswordReset({
       email,
       redirectTo: "/reset-password",
-    });
+    }, { timeout: authTimeout }).catch(() => null);
 
-    if (error) {
-      setErrorKey(forgotPasswordErrorKey(error));
+    if (!result || result.error) {
+      setErrorKey(requestError(result?.error, forgotPasswordErrorKey(result?.error)));
       setLoading(false);
       return;
     }
@@ -70,6 +73,7 @@ export default function ForgotPasswordPage() {
       </div>
       <main className="flex min-h-screen items-center justify-center px-4">
         <form
+          method="post"
           onSubmit={onSubmit}
           className="w-full max-w-sm space-y-4 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm"
         >
@@ -100,10 +104,10 @@ export default function ForgotPasswordPage() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={!ready || loading}
                 className="w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
               >
-                {loading
+                {!ready ? t("auth.preparing") : loading
                   ? t("auth.forgotPassword.sending")
                   : t("auth.forgotPassword.submit")}
               </button>

@@ -6,6 +6,11 @@
  * the form with Intl.PluralRules for the active locale.
  */
 export const auth = {
+  "auth.preparing": "Getting ready…",
+  "auth.error.connection": "Check your connection and try again.",
+  "auth.error.wait": "Too many attempts. Wait a minute and try again.",
+  "auth.error.registrationUnknown": "We couldn’t confirm registration. Try signing in before using your invitation again.",
+  "auth.error.resetUnknown": "We couldn’t confirm the change. Try signing in with your new password before requesting another link.",
   /* Field labels shared by the credential forms. */
   "auth.field.invitation": "Invitation code",
   "auth.signUp.invited": "Use the one-time code and email address from your invitation.",

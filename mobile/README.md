@@ -28,18 +28,19 @@ export in the same fixture without contacting a server.
 
 ### Build metadata
 
-The Android candidate is 1.3.0-integration.5 build 15. It follows
-1.3.0-integration.4 build 14 with the same application ID and signing identity.
-The offline dashboard opens from the packaged app even if its cached page is
-missing. After **Work offline** and **Connect**, the app detects later network
-changes automatically. The updated sign-in page offers **Work offline** again.
+The Android candidate is 1.3.0-integration.6 build 16. It follows
+1.3.0-integration.5 build 15 with the same application ID and signing identity.
+The offline calendar previews the next seven days. It can suggest a free date,
+undo the last change and copy eligible sessions to the following week once.
+A matching hosted update enables the same calendar changes online and improves
+account form readiness and recovery on slow connections.
 Use a server with invitation-only registration and the shared HTTP password
 challenge removed before testing online sign-in. See the
 [server rollout order](../DEPLOYMENT.md#server-and-client-rollout).
 iOS metadata remains at 1.2.3 build 7. The default host is https://forte.lewsherz.org.
 Both platforms include the offline training shell. The web server and database
-run separately. The mobile workflow builds only Android on `feature/training-calendar`
-and `integration/forte`.
+run separately. The mobile workflow builds only Android on `feature/forte-next`,
+`feature/training-calendar` and `integration/forte`.
 
 Plans, weekly targets and exercise favorites are private to the current profile
 on this device. They do not sync between devices. Offline trends reflect the

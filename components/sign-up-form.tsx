@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
+import { authTimeout, requestError, useAuthFormReady } from "@/components/use-auth-form";
 import { prepareOfflineDataForUser } from "@/lib/offline-store";
 import { destinationAfterSignIn } from "@/lib/shared-routine-return";
 import { useI18n } from "@/lib/i18n/context";
@@ -37,11 +38,13 @@ export function SignUpForm() {
   const router = useRouter();
   const { t } = useI18n();
   const [errorKey, setErrorKey] = useState<MessageKey | null>(null);
+  const ready = useAuthFormReady();
   const [loading, setLoading] = useState(false);
   const pending = useRef(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ready || loading) return;
     if (pending.current) return;
     pending.current = true;
     setErrorKey(null);
@@ -76,10 +79,10 @@ export function SignUpForm() {
       // what happened. This changes only the link's destination — the form still
       // navigates itself below.
       callbackURL: "/verify-email",
-    }, { headers: { "x-forte-invitation": invitation } });
+    }, { headers: { "x-forte-invitation": invitation }, timeout: authTimeout }).catch(() => null);
 
-    if (result.error) {
-      setErrorKey(signUpErrorKey(result.error));
+    if (!result || result.error) {
+      setErrorKey(requestError(result?.error, signUpErrorKey(result?.error), "auth.error.registrationUnknown"));
       pending.current = false;
       setLoading(false);
       return;
@@ -88,7 +91,13 @@ export function SignUpForm() {
     try {
       await prepareOfflineDataForUser(result.data.user.id);
     } catch {
-      await authClient.signOut();
+      const signedOut = await authClient.signOut({ fetchOptions: { timeout: authTimeout } }).catch(() => null);
+      if (!signedOut || signedOut.error) {
+        // Recovery stays on the existing owner-preparation screen until the
+        // session can be isolated or signed out.
+        router.replace("/auth/complete");
+        return;
+      }
       setErrorKey("auth.error.offlineAfterSignUp");
       pending.current = false;
       setLoading(false);
@@ -153,10 +162,10 @@ export function SignUpForm() {
 
       <button
         type="submit"
-        disabled={loading}
+        disabled={!ready || loading}
         className="min-h-11 w-full rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-60"
       >
-        {loading ? t("auth.signUp.submitting") : t("common.signUp")}
+        {!ready ? t("auth.preparing") : loading ? t("auth.signUp.submitting") : t("common.signUp")}
       </button>
 
       </form>

@@ -221,6 +221,68 @@ try {
     await nativePage.locator(offlineAction).count() === 1);
   await nativePage.close();
 
+  // Exercise the server HTML separately from the interactive form. With scripts
+  // delayed, entering text and pressing Enter must never navigate or send it.
+  const cold = await browser.newContext({ baseURL: APP_URL, javaScriptEnabled: false });
+  const coldPage = await cold.newPage();
+  for (const path of ["/sign-in", "/sign-up", "/forgot-password"]) {
+    await coldPage.goto(path);
+    const form = coldPage.locator("form").filter({ has: coldPage.locator("input[name=email]") });
+    const email = form.locator("input[name=email]");
+    await email.fill(DEMO_EMAIL);
+    if (path !== "/forgot-password") await form.locator("input[name=password]").fill("local-browser-test");
+    if (path === "/sign-up") await form.locator("input[name=invitation]").fill("local-browser-test");
+    const blocked = await form.locator("button[type=submit]").isDisabled();
+    let submitted = false;
+    await coldPage.route("**/*", route => {
+      if (route.request().isNavigationRequest()) {
+        submitted = true;
+        return route.abort();
+      }
+      return route.continue();
+    });
+    await email.press("Enter");
+    await coldPage.unroute("**/*");
+    check(path + " waits for its handler and keeps fields out of the URL",
+      blocked && !submitted && (await form.getAttribute("method")) === "post" && coldPage.url() === APP_URL + path);
+  }
+  await cold.close();
+
+  // Use a separate browser profile and simulated responses. No request from
+  // these failure cases should reach an identity or mail service.
+  const interrupted = await browser.newContext({ baseURL: APP_URL, serviceWorkers: "block" });
+  const retry = await interrupted.newPage();
+  const cases = [
+    ["/sign-in", "sign-in/email", "Check your connection"],
+    ["/sign-up", "sign-up/email", "confirm registration"],
+    ["/forgot-password", "request-password-reset", "Check your connection"],
+    ["/reset-password?token=fixture", "reset-password", "confirm the change"],
+  ] as const;
+  for (const [path, endpoint, message] of cases) {
+    let sent = 0;
+    await retry.route("**/api/auth/" + endpoint, route => {
+      sent++;
+      return sent === 1 ? route.abort("internetdisconnected") :
+        route.fulfill({ status: 429, json: { message: "fixture" } });
+    });
+    await retry.goto(path);
+    const form = retry.locator("form").filter({ has: retry.locator('button[type="submit"]') });
+    for (const input of await form.locator("input").all()) {
+      await input.fill((await input.getAttribute("type")) === "email" ? DEMO_EMAIL : "local-browser-test");
+    }
+    const submit = form.locator("button[type=submit]");
+    const alert = retry.locator('p[role="alert"]');
+    await submit.click();
+    await alert.filter({ hasText: message }).waitFor({ timeout: 8_000 });
+    check(endpoint + " recovers after a lost response without auto-replay",
+      sent === 1 && await submit.isEnabled() && retry.url() === APP_URL + path);
+    await submit.click();
+    await alert.filter({ hasText: "Too many attempts" }).waitFor({ timeout: 8_000 });
+    check(endpoint + " distinguishes rate limits and retains form input",
+      sent === 2 && await submit.isEnabled() && !!(await form.locator("input").first().inputValue()));
+  }
+  await interrupted.close();
+
   // ---- sign in -------------------------------------------------------------
   await page.goto("/sign-in");
   check("ordinary browser sign-in omits the native offline action",

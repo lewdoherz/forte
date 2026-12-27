@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {
-  blankPlan, goalStreak, isDay, localDay, monthGrid, moveDay, planKey, readPlan, scheduled, setDay, shiftDay, trainingWeek,
+  blankPlan, goalStreak, isDay, localDay, monthGrid, moveDay, planKey, readPlan, scheduled, setDay, shiftDay, suggestMove, trainingWeek, upcomingWeek, weekAdditions,
 } from "../lib/training-plan";
 import { weeklyInsights, type TrainingLog } from "../lib/training-insights";
 import { fillBlankTargets } from "../lib/routine-targets";
@@ -30,6 +30,40 @@ assert.equal(scheduled(next, "2026-12-21"), "press");
 assert.equal(scheduled(moved, "2026-12-22"), "press");
 assert.equal(scheduled(moved, "2026-12-28"), "press");
 assert.equal(scheduled(moved, "2026-12-30"), "pull");
+assert.deepEqual(upcomingWeek(moved, "2026-12-21"), [
+  { date: "2026-12-22", id: "press" },
+  { date: "2026-12-23", id: "pull" },
+  { date: "2026-12-28", id: "press" },
+]);
+assert.deepEqual(upcomingWeek(setDay(next, "2027-01-04", null, false), "2026-12-29"),
+  [{ date: "2026-12-30", id: "pull" }]);
+assert.equal(suggestMove(moved, "2026-12-21", "2026-12-22"), "2026-12-24");
+assert.equal(suggestMove(next, "2026-12-21", "2026-12-25"), "2026-12-25");
+let full = blankPlan();
+for (let n = 0; n < 7; n++) full = setDay(full, shiftDay("2026-12-21", n), "daily", true);
+assert.equal(suggestMove(full, "2026-12-31", "2026-12-31"), "");
+assert.equal(suggestMove(setDay(full, "2027-01-03", null, false), "2026-12-31", "2026-12-31"), "2027-01-03");
+assert.equal(upcomingWeek(full, "2026-12-31").length, 7);
+console.log("PASS upcoming sessions, exceptions, year boundary and next available move date");
+const sourceWeek = readPlan(JSON.stringify({
+  ...next, dates: {
+    "2026-12-22": "press", "2026-12-24": "pull", "2026-12-25": "missing",
+    "2026-12-26": "press", "2026-12-27": "pull",
+    "2026-12-29": null, "2026-12-31": "squat",
+  },
+}));
+const allowed = new Set(["press", "pull"]);
+const additions = weekAdditions(sourceWeek, "2026-12-23", "2026-12-25", allowed);
+assert.deepEqual(additions, { "2027-01-02": "press", "2027-01-03": "pull" });
+assert.deepEqual(weekAdditions(sourceWeek, "2026-12-23", "2026-12-28", allowed), {});
+const copied = { ...sourceWeek, dates: { ...sourceWeek.dates, ...additions } };
+assert.deepEqual(weekAdditions(copied, "2026-12-27", "2026-12-25", allowed), {});
+assert.equal(scheduled(sourceWeek, "2027-01-03"), null);
+assert.equal(scheduled(copied, "2027-01-10"), null);
+assert.equal(scheduled(copied, "2026-12-29"), null);
+assert.equal(scheduled(copied, "2026-12-31"), "squat");
+assert.equal(scheduled(copied, "2026-12-30"), "pull");
+console.log("PASS preview and copy a week once, preserve repeats and days off, skip missing routines");
 const changed = setDay(moved, "2027-01-04", "squat", true);
 assert.deepEqual(readPlan(JSON.stringify(changed)), changed);
 assert.equal(scheduled(changed, "2026-12-28"), "press");

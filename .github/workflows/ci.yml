@@ -5,7 +5,7 @@ name: CI
 # critical path in a real browser.
 on:
   push:
-    branches: [main, integration/forte, feature/training-calendar]
+    branches: [main, integration/forte, feature/training-calendar, feature/forte-next]
   pull_request:
     branches: [main]
 

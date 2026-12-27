@@ -8,6 +8,11 @@ import type { Messages } from "../../index";
  * the form with Intl.PluralRules for the active locale.
  */
 export const auth = {
+  "auth.preparing": "正在准备…",
+  "auth.error.connection": "请检查网络连接后重试。",
+  "auth.error.wait": "尝试次数过多，请稍等一分钟后重试。",
+  "auth.error.registrationUnknown": "暂时无法确认是否注册成功。请先尝试登录，再决定是否重新使用邀请码。",
+  "auth.error.resetUnknown": "暂时无法确认密码是否已更改。请先尝试用新密码登录，再决定是否重新获取链接。",
   "auth.field.invitation": "邀请码",
   "auth.signUp.invited": "请使用邀请中的一次性邀请码和受邀邮箱注册。",
   "auth.error.invitation": "请检查邀请码和受邀邮箱。若邀请码已过期或已使用，请索取新的邀请码。",
