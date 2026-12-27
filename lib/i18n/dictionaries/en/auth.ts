@@ -7,6 +7,9 @@
  */
 export const auth = {
   /* Field labels shared by the credential forms. */
+  "auth.field.invitation": "Invitation code",
+  "auth.signUp.invited": "Use the one-time code and email address from your invitation.",
+  "auth.error.invitation": "Check your code and invited email address. If the invitation has expired or was used, ask for a new one.",
   "auth.field.email": "Email",
   "auth.field.password": "Password",
   "auth.field.newPassword": "New password",
@@ -53,7 +56,8 @@ export const auth = {
 
   "auth.signIn.missingFields": "Email and password are required.",
   "auth.signIn.submitting": "Signing in…",
-  "auth.signIn.noAccount": "No account?",
+  "auth.signIn.offline": "Work offline",
+  "auth.signIn.noAccount": "Have an invitation?",
 
   "auth.signUp.title": "Create your account",
   "auth.signUp.submitting": "Creating account…",

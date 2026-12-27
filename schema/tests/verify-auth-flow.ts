@@ -1,3 +1,4 @@
+import { invitationHeaders } from "./invitation-fixture";
 import { createAuth } from "../../lib/auth";
 import { createTestDatabase } from "./harness";
 
@@ -41,11 +42,13 @@ check(`schema migrations apply (${dialect})`, true);
 const auth = createAuth(db);
 
 // ---- sign-up validation ----------------------------------------------------
+const shortHeaders = await invitationHeaders(db, "short@example.com");
 await expectError("sign-up rejects a short password", () =>
-  auth.api.signUpEmail({ body: { email: "short@example.com", password: "short", name: "Short" } }),
+  auth.api.signUpEmail({ headers: shortHeaders, body: { email: "short@example.com", password: "short", name: "Short" } }),
 );
 
 const signup = (await auth.api.signUpEmail({
+  headers: await invitationHeaders(db, "flow@example.com"),
   body: { email: "flow@example.com", password: "supersecret123", name: "Flow User" },
   returnHeaders: true,
 })) as unknown as { headers: Headers; response: { token: string; user: { id: string } } };

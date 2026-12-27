@@ -1,3 +1,4 @@
+import { browserInvitation } from "../schema/tests/invitation-fixture";
 import EmbeddedPostgres from "embedded-postgres";
 import { Pool } from "pg";
 import { chromium, type Browser, type Page } from "playwright";
@@ -551,6 +552,7 @@ try {
   // Unblock sync and sign up + sign in as a SECOND account (Account B)
   await context.unroute("**/api/offline/sync");
   await page.goto("/sign-up");
+  await page.locator('input[name="invitation"]').fill(await browserInvitation(pool, "second-offline-check@forte.local"));
   await page.locator('input[name="email"]').fill("second-offline-check@forte.local");
   await page.locator('input[name="password"]').fill("second-account-password");
   await page.getByRole("button", { name: "Sign up", exact: true }).click();

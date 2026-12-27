@@ -1,3 +1,4 @@
+import { browserInvitation } from "../schema/tests/invitation-fixture";
 import EmbeddedPostgres from "embedded-postgres";
 import { Pool } from "pg";
 import { chromium, type Browser, type Page } from "playwright";
@@ -498,7 +499,14 @@ try {
   );
 
   // ---- a second account sees none of it -----------------------------------
+  const uninvited = await context.request.post("/api/auth/sign-up/email", {
+    headers: { origin: APP_URL },
+    data: { email: SECOND_EMAIL, password: SECOND_PASSWORD, name: "Browser fixture" },
+  });
+  check("direct registration without an invitation is denied",
+    uninvited.status() === 403 && (await uninvited.json()).code === "INVITATION_REQUIRED");
   await page.goto("/sign-up");
+  await page.locator('input[name="invitation"]').fill(await browserInvitation(localeClient, SECOND_EMAIL));
   await page.locator('input[name="email"]').fill(SECOND_EMAIL);
   await page.locator('input[name="password"]').fill(SECOND_PASSWORD);
   const name = page.locator('input[name="name"]');

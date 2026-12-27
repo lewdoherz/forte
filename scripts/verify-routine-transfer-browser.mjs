@@ -8,7 +8,7 @@ import { verifyImportSync } from "./verify-import-sync.mjs";
 
 export async function verifyTransfers({ browser, source, env, baseURL, pool }) {
   const runner = spawnSync("bun", ["--no-env-file", "-e",
-    'import {auth} from "./lib/auth-server"; await auth.api.signUpEmail({body:{email:"recipient@example.test",password:"forte-recipient-password",name:"Test Recipient"}}); process.exit(0)'],
+    'import {auth} from "./lib/auth-server"; import {db} from "./lib/db"; import {invitationHeaders} from "./schema/tests/invitation-fixture"; await auth.api.signUpEmail({headers:await invitationHeaders(db,"recipient@example.test"),body:{email:"recipient@example.test",password:"forte-recipient-password",name:"Test Recipient"}}); process.exit(0)'],
   { env: { ...env, NODE_ENV: "development", EMAIL_API_KEY: undefined, EMAIL_FROM: undefined },
     windowsHide: true, timeout: 30000 });
   assert.equal(runner.status, 0, "Unable to seed local recipient");

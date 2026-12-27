@@ -62,6 +62,8 @@ analytics with personal records.
 - **Sessions are visible and revocable.** `/account` lists the devices that can reach
   the account and can end any of them, through Better Auth's own session APIs rather
   than direct SQL.
+- **New accounts require an invitation.** Existing users sign in directly.
+  See [issuing and revoking invitations](DEPLOYMENT.md#invitation-only-registration).
 - **Provider access is opt-in and explicitly linked.** Google is the primary social
   option; Apple, Facebook and LinkedIn use Better Auth's built-in providers.
   Credentials alone do not expose a button: each provider also needs its verified
@@ -195,7 +197,7 @@ See [mobile/README.md](mobile/README.md) for deployment overrides and limitation
 
 | Route | Purpose |
 |---|---|
-| `/sign-in`, `/sign-up` | Authentication |
+| `/sign-in`, `/sign-up` | Account sign-in and invited registration |
 | `/` | Dashboard |
 | `/exercises`, `/exercises/[id]`, `/exercises/new`, `/exercises/[id]/edit` | Exercise library |
 | `/routines`, `/routines/[id]`, `/routines/new`, `/routines/[id]/edit` | Routine templates |

@@ -1,3 +1,4 @@
+import { invitationHeaders } from "./invitation-fixture";
 import { createAuth } from "../../lib/auth";
 import { createTestDatabase } from "./harness";
 
@@ -104,6 +105,7 @@ check("deleting a user cascades to session and account", orphans.rows[0].n === 0
 const auth = createAuth(db);
 
 const res = await auth.api.signUpEmail({
+  headers: await invitationHeaders(db, "auth@example.com"),
   body: { email: "auth@example.com", password: "supersecret123", name: "Test User" },
 });
 check(

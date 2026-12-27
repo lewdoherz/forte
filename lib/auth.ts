@@ -1,3 +1,5 @@
+import { getCurrentAdapter, queueAfterTransactionHook } from "@better-auth/core/context";
+import { invitationProof, INVITATION_HEADER } from "./invitations";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { kyselyAdapter } from "@better-auth/kysely-adapter";
@@ -11,6 +13,13 @@ import { isPlaceholderEmail } from "./auth-email";
 import { socialProviderOptions } from "./social-provider-config";
 import { nativeAuth } from "./native-auth";
 import { isEmbeddedAuthUserAgent } from "./social-auth";
+
+function invitationError() {
+  return new APIError("FORBIDDEN", {
+    code: "INVITATION_REQUIRED",
+    message: "Use a valid invitation for this email address.",
+  });
+}
 
 /** Development-only fallback; production must set BETTER_AUTH_SECRET. */
 const DEV_AUTH_SECRET = "forte-dev-secret";
@@ -64,7 +73,8 @@ export function createAuth(instance: Kysely<Database>) {
   ];
 
   return betterAuth({
-    database: kyselyAdapter(instance, { type: "postgres" }),
+    // Keep invitation redemption, account creation and session issuance atomic.
+    database: kyselyAdapter(instance, { type: "postgres", transaction: true }),
     secret: env.BETTER_AUTH_SECRET ?? DEV_AUTH_SECRET,
     // Absolute origin used for callbacks and redirects. Left undefined locally
     // so Better Auth derives it from the incoming request; on Vercel Preview
@@ -73,9 +83,40 @@ export function createAuth(instance: Kysely<Database>) {
     socialProviders: socialProviderOptions,
     trustedOrigins: trustedOrigins.length > 0 ? [...new Set(trustedOrigins)] : undefined,
     plugins: [nativeAuth(instance)],
+    databaseHooks: {
+      user: {
+        create: {
+          // Every first identity, including provider callbacks, crosses this gate.
+          // Spend the code in the same transaction as the user and credential.
+          before: async (user, context) => {
+            if (context?.path !== "/sign-up/email") throw invitationError();
+            const proof = invitationProof(user.email, context.headers?.get(INVITATION_HEADER));
+            if (!proof) throw invitationError();
+            const adapter = await getCurrentAdapter(context.context.adapter);
+            const claimed = await adapter.consumeOne({
+              model: "verification",
+              where: [
+                { field: "identifier", value: proof.identifier },
+                { field: "value", value: proof.value },
+                { field: "expiresAt", operator: "gt", value: new Date() },
+              ],
+            });
+            if (!claimed) throw invitationError();
+          },
+        },
+      },
+    },
     // Non-deliverable provider identities cannot be claimed or recovered by mail.
     hooks: {
       before: createAuthMiddleware(async (context) => {
+        if (context.path === "/sign-up/email") {
+          // Reject before account lookup and expensive password hashing. This
+          // read does not consume a code if later form validation fails.
+          const proof = invitationProof(context.body?.email, context.headers?.get(INVITATION_HEADER));
+          if (!proof || !await instance.selectFrom("verification").select("id")
+            .where("identifier", "=", proof.identifier).where("value", "=", proof.value)
+            .where("expires_at", ">", new Date()).executeTakeFirst()) throw invitationError();
+        }
         if (["/sign-in/social", "/link-social"].includes(context.path) &&
           isEmbeddedAuthUserAgent(context.headers?.get("user-agent") ?? "")) {
           throw new APIError("BAD_REQUEST", { message: "Use the system browser for social sign-in." });
@@ -99,13 +140,16 @@ export function createAuth(instance: Kysely<Database>) {
       // so the template only presents it.
       sendResetPassword: async ({ user, url }) => {
         if (isPlaceholderEmail(user.email)) return;
-        await sendEmail({
-          to: user.email,
-          ...passwordResetEmail({
-            name: user.name ?? null,
-            url,
-            locale: await recipientLocale(instance, user.id),
-          }),
+        // Look up the committed profile, including on single-connection PGlite.
+        await queueAfterTransactionHook(async () => {
+          await sendEmail({
+            to: user.email,
+            ...passwordResetEmail({
+              name: user.name ?? null,
+              url,
+              locale: await recipientLocale(instance, user.id),
+            }),
+          });
         });
       },
       // A reset is the recovery path for an account someone else may hold, so
@@ -123,13 +167,15 @@ export function createAuth(instance: Kysely<Database>) {
       autoSignInAfterVerification: true,
       sendVerificationEmail: async ({ user, url }) => {
         if (isPlaceholderEmail(user.email)) return;
-        await sendEmail({
-          to: user.email,
-          ...verificationEmail({
-            name: user.name ?? null,
-            url,
-            locale: await recipientLocale(instance, user.id),
-          }),
+        await queueAfterTransactionHook(async () => {
+          await sendEmail({
+            to: user.email,
+            ...verificationEmail({
+              name: user.name ?? null,
+              url,
+              locale: await recipientLocale(instance, user.id),
+            }),
+          });
         });
       },
     },

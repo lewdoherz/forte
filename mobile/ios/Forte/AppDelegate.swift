@@ -94,11 +94,8 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     private var errorPanel: UIStackView!
     private var lastPage: URL!
     private var origin: URL!
-    private static let familyHost = "forte.lewsherz.org"
-    private static let familyUser = "family"
-    private var familyDeployment: Bool { origin.host == Self.familyHost }
-    private var familyPassword: String?
-    private var passwordAttempts = 0
+    private static let hongKongHost = "forte.lewsherz.org"
+    private var isHongKong: Bool { origin.host == Self.hongKongHost }
     private var offlineByChoice = false
     private let offlineActions = UIStackView()
     private var chimePlayer: AVAudioPlayer?
@@ -129,7 +126,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         config.websiteDataStore = .default()
         config.limitsNavigationsToAppBoundDomains = true
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1"
-        config.applicationNameForUserAgent = "ForteIOS/" + version
+        config.applicationNameForUserAgent = "ForteIOS/" + version + (isHongKong ? " ForteOfflineChoice/1" : "")
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.add(self, name: "forteRestTimer")
         config.userContentController.add(self, name: "forteRoutineFile")
@@ -145,7 +142,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         previous.setTitle(NSLocalizedString("previous_workouts", comment: ""), for: .normal)
         previous.addTarget(self, action: #selector(showPreviousWorkouts), for: .touchUpInside)
         previous.isHidden = true
-        if familyDeployment {
+        if isHongKong {
             config.websiteDataStore.fetchDataRecords(ofTypes: [WKWebsiteDataTypeIndexedDBDatabases]) { records in
                 previous.isHidden = !records.contains { ["forte-delta.vercel.app", "vercel.app"].contains($0.displayName) }
             }
@@ -246,14 +243,13 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
             present(alert, animated: true)
             return
         }
-        passwordAttempts = 0
         offlineByChoice = false
         lastPage = origin
         reloadPage()
     }
 
     @objc private func showPreviousWorkouts() {
-        guard familyDeployment, presentedViewController == nil,
+        guard isHongKong, presentedViewController == nil,
               let path = Bundle.main.url(forResource: "previous-workouts", withExtension: "html", subdirectory: "OfflineBundle"),
               let html = try? String(contentsOf: path, encoding: .utf8) else { return }
         // Use a separate local document without the main shell’s message handlers.
@@ -280,7 +276,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
             .appendingPathComponent("offline-app.html"),
            var html = try? String(contentsOf: bundleHTML, encoding: .utf8) {
             if offlineByChoice {
-                // Do not turn a declined prompt into a stream of background Basic challenges.
+                // Keep background requests offline until the user selects Connect.
                 let policy = """
                 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' forte-asset:; style-src 'unsafe-inline' forte-asset:; connect-src forte-asset:; img-src data: blob: forte-asset:; media-src forte-asset:; font-src data: forte-asset:">
                 <script>Object.defineProperty(navigator,'onLine',{get:()=>false})</script>
@@ -288,7 +284,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
                 guard let head = html.range(of: "<head>") else { showError(); return }
                 html.insert(contentsOf: policy, at: head.upperBound)
             }
-            offlineActions.isHidden = !familyDeployment
+            offlineActions.isHidden = !isHongKong
             let base = origin.appendingPathComponent("offline-app")
             web.loadHTMLString(html, baseURL: base)
             return
@@ -544,10 +540,6 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
         }
         var request = URLRequest(url: origin.appendingPathComponent("api/auth/native/exchange"))
         request.httpMethod = "POST"
-        if familyDeployment, let familyPassword {
-            let data = Data("\(Self.familyUser):\(familyPassword)".utf8)
-            request.setValue("Basic " + data.base64EncodedString(), forHTTPHeaderField: "Authorization")
-        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONSerialization.data(withJSONObject: [
             "code": code, "verifier": pending.verifier, "platform": "ios"
@@ -602,7 +594,6 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     private func workOffline() {
-        familyPassword = nil
         offlineByChoice = true
         showBundledOfflineApp()
     }
@@ -614,61 +605,18 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
             completionHandler(.performDefaultHandling, nil)
             return
         }
-        guard familyDeployment, webView === web, !offlineByChoice,
-              space.protocol?.lowercased() == "https", space.host.lowercased() == Self.familyHost,
-              space.port == 443, space.proxyType == nil, space.realm == "restricted",
-              presentedViewController == nil else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        if let password = familyPassword, challenge.previousFailureCount == 0 {
-            let credential = URLCredential(user: Self.familyUser, password: password, persistence: .none)
-            completionHandler(.useCredential, credential)
-            return
-        }
-        familyPassword = nil
-        let attempts = max(passwordAttempts, challenge.previousFailureCount)
-        guard attempts < 3 else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            workOffline()
-            let failure = UIAlertController(title: NSLocalizedString("gateway_failed", comment: ""), message: nil, preferredStyle: .alert)
-            failure.addAction(UIAlertAction(title: NSLocalizedString("dismiss", comment: ""), style: .default))
-            present(failure, animated: true)
-            return
-        }
-        let openingHome = webView.isLoading && lastPage == origin
-        let prompt = UIAlertController(title: NSLocalizedString("family_title", comment: ""),
-                                       message: NSLocalizedString(attempts == 0 ? "family_message" : "family_retry", comment: ""),
-                                       preferredStyle: .alert)
-        prompt.addTextField { field in
-            field.placeholder = NSLocalizedString("family_password", comment: "")
-            field.isSecureTextEntry = true
-            field.autocorrectionType = .no
-            field.autocapitalizationType = .none
-        }
-        prompt.addAction(UIAlertAction(title: NSLocalizedString("work_offline", comment: ""), style: .cancel) { [weak self] _ in
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            self?.workOffline()
-        })
-        prompt.addAction(UIAlertAction(title: NSLocalizedString("connect", comment: ""), style: .default) { [weak self, weak prompt] _ in
-            guard let self, let password = prompt?.textFields?.first?.text else {
-                completionHandler(.cancelAuthenticationChallenge, nil)
-                return
-            }
-            self.passwordAttempts = attempts + 1
-            self.familyPassword = password
-            let credential = URLCredential(user: Self.familyUser, password: password, persistence: .none)
-            completionHandler(.useCredential, credential)
-            // The worker can finish the home GET with an offline fallback while prompting.
-            if openingHome && !self.web.isLoading && self.networkSatisfied {
-                self.web.load(URLRequest(url: self.origin))
-            }
-        })
-        present(prompt, animated: true)
+        // Account authentication uses the website. Never solicit HTTP credentials.
+        completionHandler(.cancelAuthenticationChallenge, nil)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url else { decisionHandler(.cancel); return }
+        if isHongKong, action.targetFrame?.isMainFrame == true, action.navigationType == .linkActivated,
+           sameOrigin(url), url.path == Self.offlineAppPath, url.query == "mode=local" {
+            decisionHandler(.cancel)
+            workOffline()
+            return
+        }
         if offlineByChoice && !(sameOrigin(url) && url.path == Self.offlineAppPath) && url.absoluteString != "about:blank" {
             decisionHandler(.cancel)
             return
@@ -705,7 +653,6 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if let url = webView.url, sameOrigin(url), url.path != Self.offlineAppPath {
             offlineActions.isHidden = true
-            passwordAttempts = 0
             lastPage = url
         }
     }
@@ -726,7 +673,7 @@ final class ShellController: UIViewController, WKNavigationDelegate, WKUIDelegat
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        if familyDeployment, response.isForMainFrame, let http = response.response as? HTTPURLResponse,
+        if isHongKong, response.isForMainFrame, let http = response.response as? HTTPURLResponse,
            let url = http.url, sameOrigin(url), http.statusCode == 401,
            http.value(forHTTPHeaderField: "WWW-Authenticate")?.lowercased() == "basic realm=\"restricted\"" {
             decisionHandler(.cancel)

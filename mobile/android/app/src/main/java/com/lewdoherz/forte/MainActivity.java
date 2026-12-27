@@ -26,7 +26,6 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
 import android.provider.Settings;
-import android.text.InputType;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
@@ -57,13 +56,10 @@ public final class MainActivity extends ComponentActivity {
     private LinearLayout offlineActions;
     private Button connect;
     private Button previous;
-    private AlertDialog challenge;
     private AlertDialog archive;
-    private int passwordAttempts;
-    private boolean openingHome;
     private volatile boolean offlineByChoice;
     private static final boolean PREVIEW = "preview".equals(BuildConfig.BUILD_TYPE);
-    private static final boolean FAMILY = NativeAuth.FAMILY_ORIGIN.equals(BuildConfig.FORTE_ORIGIN);
+    private static final boolean HK_ORIGIN = "https://forte.lewsherz.org".equals(BuildConfig.FORTE_ORIGIN);
     private LinearLayout error;
     private String lastPage = BuildConfig.FORTE_ORIGIN;
     private final Uri origin = Uri.parse(BuildConfig.FORTE_ORIGIN);
@@ -160,7 +156,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private boolean blocked(Uri url) {
-        if (!FAMILY) return false;
+        if (!HK_ORIGIN) return false;
         // The archive is local-only. Never let service workers contact the old host either.
         return "forte-delta.vercel.app".equalsIgnoreCase(url.getHost())
                 || (origin.getHost().equalsIgnoreCase(url.getHost()) && (!sameOrigin(url) || offlineByChoice));
@@ -327,9 +323,7 @@ public final class MainActivity extends ComponentActivity {
                 return;
             }
             offlineByChoice = false;
-            passwordAttempts = 0;
             web.setNetworkAvailable(true);
-            openingHome = true;
             web.loadUrl(BuildConfig.FORTE_ORIGIN);
         });
         offlineActions.addView(connect);
@@ -338,7 +332,7 @@ public final class MainActivity extends ComponentActivity {
         previous.setOnClickListener(v -> showPreviousWorkouts());
         previous.setVisibility(View.GONE);
         offlineActions.addView(previous);
-        if (FAMILY) {
+        if (HK_ORIGIN) {
             offlineByChoice = state == null ? PREVIEW : state.getBoolean("offlineByChoice");
             try {
                 android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -389,7 +383,6 @@ public final class MainActivity extends ComponentActivity {
                 loadBundledOfflineApp();
             } else {
                 offlineModeForced = false;
-                openingHome = BuildConfig.FORTE_ORIGIN.equals(lastPage);
                 web.loadUrl(lastPage);
             }
         }
@@ -440,11 +433,10 @@ public final class MainActivity extends ComponentActivity {
         }
         offlineModeForced = true;
         error.setVisibility(View.GONE);
-        if (FAMILY) offlineActions.setVisibility(View.VISIBLE);
+        if (HK_ORIGIN) offlineActions.setVisibility(View.VISIBLE);
         web.setVisibility(View.VISIBLE);
         // A registered worker can answer a navigation before shouldInterceptRequest.
-        // Its credential-free cache warm is rejected by the family gateway. Start
-        // from the packaged document with the HTTPS base and original storage.
+        // Keep the packaged document on the original HTTPS storage origin.
         String base = BuildConfig.FORTE_ORIGIN + "/offline-app";
         try {
             web.loadDataWithBaseURL(base, readBundledText(BUNDLE_ROOT + "/offline-app.html"), "text/html", "UTF-8", base);
@@ -455,9 +447,7 @@ public final class MainActivity extends ComponentActivity {
 
     private void workOffline() {
         if (web == null || isFinishing() || isDestroyed()) return;
-        auth.setFamilyPassword(null);
         offlineByChoice = true;
-        openingHome = false;
         web.setNetworkAvailable(false);
         String current = web.getUrl();
         if (current != null && "/offline-app".equals(Uri.parse(current).getPath())) {
@@ -467,66 +457,8 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
-    private void familyChallenge(WebView view, HttpAuthHandler handler, String host, String realm) {
-        String page = view.getUrl();
-        if (!FAMILY || view != web || offlineByChoice || challenge != null || isFinishing() || isDestroyed()
-                || !origin.getHost().equalsIgnoreCase(host) || !"restricted".equals(realm)
-                || (page != null && !sameOrigin(Uri.parse(page)))) {
-            handler.cancel();
-            return;
-        }
-        // An app session 401 can evict WebView's HTTP auth cache. Reuse only
-        // a still-suitable credential for this protection space, never a rejected one.
-        String remembered = auth.familyPassword();
-        if (remembered != null && handler.useHttpAuthUsernamePassword()) {
-            handler.proceed(NativeAuth.FAMILY_USER, remembered);
-            return;
-        }
-        auth.setFamilyPassword(null);
-        if (passwordAttempts >= 3) {
-            handler.cancel();
-            Toast.makeText(this, R.string.gateway_failed, Toast.LENGTH_LONG).show();
-            workOffline();
-            return;
-        }
-        boolean homeChallenge = openingHome;
-        EditText password = new EditText(this);
-        password.setHint(R.string.family_password);
-        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        password.setSingleLine(true);
-        password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-        password.setSaveEnabled(false);
-        challenge = new AlertDialog.Builder(this)
-                .setTitle(R.string.family_title)
-                .setMessage(passwordAttempts == 0 ? R.string.family_message : R.string.family_retry)
-                .setView(password)
-                .setPositiveButton(R.string.connect, (dialog, which) -> {
-                    challenge = null;
-                    String secret = password.getText().toString();
-                    password.getText().clear();
-                    passwordAttempts++;
-                    auth.setFamilyPassword(secret);
-                    handler.proceed(NativeAuth.FAMILY_USER, secret);
-                    // The service worker may have completed the initial GET with
-                    // its offline fallback while the password dialog was up.
-                    // Start a new home GET only. Never replay a form or sync POST.
-                    if (homeChallenge && !openingHome && !isOfflineNow()) {
-                        openingHome = true;
-                        view.loadUrl(BuildConfig.FORTE_ORIGIN);
-                    }
-                })
-                .setNegativeButton(R.string.work_offline, (dialog, which) -> dialog.cancel())
-                .setOnCancelListener(dialog -> {
-                    challenge = null;
-                    password.getText().clear();
-                    handler.cancel();
-                    if (view == web && !isChangingConfigurations()) workOffline();
-                }).create();
-        challenge.show();
-    }
-
     private void showPreviousWorkouts() {
-        if (!FAMILY || archive != null) return;
+        if (!HK_ORIGIN || archive != null) return;
         String html;
         try {
             html = readBundledText(BUNDLE_ROOT + "/previous-workouts.html");
@@ -980,7 +912,8 @@ public final class MainActivity extends ComponentActivity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         // The hosted account and social buttons recognize the ForteAndroid/1.x client.
-        settings.setUserAgentString(settings.getUserAgentString() + " ForteAndroid/" + BuildConfig.VERSION_NAME);
+        settings.setUserAgentString(settings.getUserAgentString() + " ForteAndroid/" + BuildConfig.VERSION_NAME
+                + (HK_ORIGIN ? " ForteOfflineChoice/1" : ""));
         settings.setSupportMultipleWindows(true);
         try {
             ServiceWorkerController swc = ServiceWorkerController.getInstance();
@@ -1013,6 +946,11 @@ public final class MainActivity extends ComponentActivity {
                     if (request.isForMainFrame() && request.hasGesture() && sameOrigin(url)) connect.performClick();
                     return true;
                 }
+                if (HK_ORIGIN && request.isForMainFrame() && request.hasGesture() && sameOrigin(url)
+                        && "/offline-app".equals(url.getPath()) && "mode=local".equals(url.getQuery())) {
+                    workOffline();
+                    return true;
+                }
                 if (request.isForMainFrame() && nativeRoute(url)) return true;
                 if (sameOrigin(url)) {
                     if (!isOfflineNow() && !"/offline-app".equals(url.getPath())) {
@@ -1039,7 +977,8 @@ public final class MainActivity extends ComponentActivity {
 
             @Override
             public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
-                familyChallenge(view, handler, host, realm);
+                // Account authentication uses the website. Never solicit HTTP credentials.
+                handler.cancel();
             }
 
             @Override
@@ -1052,13 +991,11 @@ public final class MainActivity extends ComponentActivity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (view == web) openingHome = false;
                 supportRoutineFiles(view);
-                if (view == web && FAMILY && view.getUrl() != null) {
+                if (view == web && HK_ORIGIN && view.getUrl() != null) {
                     Uri page = Uri.parse(view.getUrl());
                     if (sameOrigin(page) && !"/offline-app".equals(page.getPath()) && !offlineByChoice && !isOfflineNow()) {
                         offlineActions.setVisibility(View.GONE);
-                        if (challenge == null) passwordAttempts = 0;
                     }
                 }
                 CookieManager.getInstance().flush();
@@ -1082,17 +1019,10 @@ public final class MainActivity extends ComponentActivity {
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
-                if (FAMILY && view == web && sameOrigin(request.getUrl()) && response.getStatusCode() == 401
-                        && response.getResponseHeaders() != null && response.getResponseHeaders().keySet().stream()
-                        .noneMatch(name -> "WWW-Authenticate".equalsIgnoreCase(name))) {
-                    // Forte requires a session. The family password already passed.
-                    passwordAttempts = 0;
-                    return;
-                }
                 if (!request.isForMainFrame() || view != web) return;
                 if (response.getStatusCode() >= 500 && !offlineByChoice) showError();
-                if (FAMILY && sameOrigin(request.getUrl()) && response.getStatusCode() == 401
-                        && challenge == null && !offlineByChoice && response.getResponseHeaders() != null) {
+                if (HK_ORIGIN && sameOrigin(request.getUrl()) && response.getStatusCode() == 401
+                        && !offlineByChoice && response.getResponseHeaders() != null) {
                     for (Map.Entry<String, String> header : response.getResponseHeaders().entrySet()) {
                         if ("WWW-Authenticate".equalsIgnoreCase(header.getKey())
                                 && "Basic realm=\"restricted\"".equalsIgnoreCase(header.getValue())) {
@@ -1107,7 +1037,6 @@ public final class MainActivity extends ComponentActivity {
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 content.removeView(view);
                 web = null;
-                if (challenge != null) challenge.cancel();
                 view.destroy();
                 showError();
                 return true;
@@ -1179,7 +1108,6 @@ public final class MainActivity extends ComponentActivity {
         routineInput = null;
         routineOutput = null;
         if (archive != null) archive.dismiss();
-        if (challenge != null) challenge.cancel();
         if (web != null) {
             content.removeView(web);
             web.destroy();

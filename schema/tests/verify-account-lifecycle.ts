@@ -1,3 +1,4 @@
+import { invitationHeaders } from "./invitation-fixture";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { gatherAccountExport } from "../../lib/account-export";
@@ -93,6 +94,7 @@ const mkUser = async (email: string) =>
 const unverifiedEmail = "lc-unverified@example.com";
 const unverifiedPassword = "supersecret123";
 await auth.api.signUpEmail({
+  headers: await invitationHeaders(db, unverifiedEmail),
   body: { email: unverifiedEmail, password: unverifiedPassword, name: "Unverified" },
 });
 const unverifiedSignin = await auth.api.signInEmail({
@@ -112,6 +114,7 @@ check(
 // ---- sign-up emits a verification message ----------------------------------
 const verifyEmail = "lc-verify@example.com";
 const verifySignup = (await auth.api.signUpEmail({
+  headers: await invitationHeaders(db, verifyEmail),
   body: { email: verifyEmail, password: "supersecret123", name: "Verify Me" },
   returnHeaders: true,
 })) as unknown as { headers: Headers; response: { user: { id: string } } };
@@ -149,6 +152,7 @@ const resetEmail = "lc-reset@example.com";
 const oldPassword = "supersecret123";
 const newPassword = "brandnewpass456";
 const resetSignup = (await auth.api.signUpEmail({
+  headers: await invitationHeaders(db, resetEmail),
   body: { email: resetEmail, password: oldPassword, name: "Reset Me" },
   returnHeaders: true,
 })) as unknown as { headers: Headers; response: { user: { id: string } } };
@@ -220,6 +224,7 @@ check("the new password signs in", newSignin.user.id === resetUserId);
 // ---- deletion removes everything the account owned -------------------------
 const deleteEmail = "lc-delete@example.com";
 const deleteSignup = (await auth.api.signUpEmail({
+  headers: await invitationHeaders(db, deleteEmail),
   body: { email: deleteEmail, password: "supersecret123", name: "Delete Me" },
   returnHeaders: true,
 })) as unknown as { headers: Headers; response: { user: { id: string } } };

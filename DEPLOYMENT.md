@@ -129,7 +129,7 @@ PostgreSQL are not bundled into an APK or Apple app.
 - The native candidate defaults to `forte.lewsherz.org`. Android accepts the Gradle property
   `forteOrigin`; Apple uses the Xcode setting `FORTE_HOST`, shared with
   `WKAppBoundDomains`. Changing host changes the cookie/storage origin.
-  The Hong Kong deployment has its own accounts and a family gateway. See
+  Hong Kong users sign in with their Forte accounts. See
   [the upgrade and offline checks](mobile/README.md) before distributing a build.
   The previous Vercel domain is retained for a local, read-only guest view.
   Any future provider callback registration must use the actual deployment origin.
@@ -155,6 +155,49 @@ PostgreSQL are not bundled into an APK or Apple app.
   prove embedded-engine offline startup or real software-keyboard behavior.
   Native build, simulator runtime, device runtime and browser viewport results
   must be reported separately.
+
+## Invitation-only registration
+
+Existing users keep their accounts, sessions, sign-in methods and recovery flow.
+New users need an invitation for their email address and register with a password.
+They can link a supported social provider after signing in. A provider callback
+cannot create a new account.
+
+### Issue or revoke an invitation
+
+Use a private terminal in the project root with the intended server environment.
+Check the database target before running either command. With no `DATABASE_URL`,
+the commands use the local `.pglite` directory. Stop the local dev server first
+when sharing that directory. PostgreSQL supports running the commands alongside
+the app.
+
+1. Run `bun run invite issue` and enter the recipient's email at the prompt.
+2. Send the recipient the site’s `/sign-up` address and the displayed code
+   privately. Forte does not deliver the code. Keep it out of URLs, logs and Git.
+3. The recipient enters the code, that email and a new password. The usual
+   verification email follows successful registration.
+
+A code expires after seven days and works once. Reissuing for the same address
+replaces the earlier code. Run `bun run invite revoke` and enter the address to
+cancel an unused invitation. Revocation leaves registered accounts unchanged.
+The database stores separate digests of the address and code in the existing
+`verification` table. No migration or account conversion is needed.
+
+### Server and client rollout
+
+- Keep the current gateway in place while updating the application. Preserve
+  the database, origin and authentication secret. Include `scripts/invite.ts`
+  and its dependencies in the operator environment.
+- Confirm that direct registration without a code returns 403, an existing
+  account signs in and its data is intact. Then replace only Forte's site block
+  using [the Caddy fragment](deploy/Forte.Caddyfile). Preserve other sites,
+  shared settings and media mounts. Validate the combined config before reload.
+- Confirm that a fresh browser reaches the account form without an HTTP
+  password challenge, private data still requires a session and media loads.
+  The sign-in page and exercise video files will be reachable publicly.
+  Test the new native clients against this server before distributing them.
+- To roll back, restore the previous Forte gateway **before** reverting to any
+  application version with open registration. Keep the same database.
 
 ## Social sign-in and account linking
 

@@ -8,6 +8,9 @@ import type { Messages } from "../../index";
  * the form with Intl.PluralRules for the active locale.
  */
 export const auth = {
+  "auth.field.invitation": "邀请码",
+  "auth.signUp.invited": "请使用邀请中的一次性邀请码和受邀邮箱注册。",
+  "auth.error.invitation": "请检查邀请码和受邀邮箱。若邀请码已过期或已使用，请索取新的邀请码。",
   "auth.field.email": "邮箱",
   "auth.field.password": "密码",
   "auth.field.newPassword": "新密码",
@@ -45,7 +48,8 @@ export const auth = {
 
   "auth.signIn.missingFields": "请输入邮箱和密码。",
   "auth.signIn.submitting": "登录中…",
-  "auth.signIn.noAccount": "还没有账户？",
+  "auth.signIn.offline": "离线使用",
+  "auth.signIn.noAccount": "已收到邀请？",
 
   "auth.signUp.title": "创建账户",
   "auth.signUp.submitting": "正在创建账户…",

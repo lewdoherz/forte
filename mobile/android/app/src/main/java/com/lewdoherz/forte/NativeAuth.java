@@ -24,15 +24,6 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Process-scoped exchange survives Activity recreation; no credentials enter the WebView. */
 final class NativeAuth {
-    static final String FAMILY_ORIGIN = "https://forte.lewsherz.org";
-    static final String FAMILY_USER = "family";
-    private volatile String familyPassword;
-
-    // Only the fixed, non-redirecting native PKCE exchange needs a separate HTTP client.
-    void setFamilyPassword(String password) {
-        if (FAMILY_ORIGIN.equals(BuildConfig.FORTE_ORIGIN)) familyPassword = password;
-    }
-    String familyPassword() { return familyPassword; }
     interface Listener { void finished(boolean success); }
     private static final long LIFETIME_MS = 5 * 60 * 1000;
     private static NativeAuth instance;
@@ -105,11 +96,6 @@ final class NativeAuth {
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
             connection.setRequestMethod("POST");
-            String password = familyPassword;
-            if (FAMILY_ORIGIN.equals(BuildConfig.FORTE_ORIGIN) && password != null) {
-                byte[] credentials = (FAMILY_USER + ":" + password).getBytes(StandardCharsets.UTF_8);
-                connection.setRequestProperty("Authorization", "Basic " + Base64.encodeToString(credentials, Base64.NO_WRAP));
-            }
             connection.setRequestProperty("Content-Type", "application/json");
             connection.setRequestProperty("Accept", "application/json");
             connection.setDoOutput(true);

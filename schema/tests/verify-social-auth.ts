@@ -1,3 +1,4 @@
+import { invitationHeaders } from "./invitation-fixture";
 import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,15 +17,15 @@ const mailDir = join(process.cwd(), ".mail");
 const mailBefore = new Set(await readdir(mailDir).catch(() => [] as string[]));
 const { createAuth } = await import("../../lib/auth");
 const { providerIdentity } = await import("../../lib/social-provider-config");
-const { db, close } = await createTestDatabase();
+const { db, query, close } = await createTestDatabase();
 const auth = createAuth(db);
 const origin = "http://localhost:3000";
 let failures = 0;
 let checks = 0;
 function check(name: string, ok: boolean) { checks++; if (!ok) failures++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}`); }
 function cookies(response: Response) { return response.headers.getSetCookie().map((c) => c.split(";")[0]).join("; "); }
-async function post(path: string, body: object, cookie = "", userAgent = "Verification browser") {
-  return auth.handler(new Request(`${origin}/api/auth/${path}`, { method: "POST", headers: { "content-type": "application/json", origin, cookie, "user-agent": userAgent }, body: JSON.stringify(body) }));
+async function post(path: string, body: object, cookie = "", userAgent = "Verification browser", invitation?: Headers) {
+  return auth.handler(new Request(`${origin}/api/auth/${path}`, { method: "POST", headers: { "content-type": "application/json", origin, cookie, "user-agent": userAgent, ...Object.fromEntries(invitation ?? []) }, body: JSON.stringify(body) }));
 }
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: "fixture-key", alg: "RS256", use: "sig" };
@@ -90,7 +91,7 @@ async function callback(flow: Awaited<ReturnType<typeof begin>>, error?: string)
 async function session(response: Response) { return auth.api.getSession({ headers: new Headers({ cookie: cookies(response) }) }); }
 try {
   const email = "social-fixture@example.com";
-  const signup = await post("sign-up/email", { email, password: "fixture-password-123", name: "Existing athlete" });
+  const signup = await post("sign-up/email", { email, password: "fixture-password-123", name: "Existing athlete" }, "", undefined, await invitationHeaders(db, email));
   const owner = await session(signup);
   if (!owner) throw Error("Credential registration failed");
   await db.updateTable("app_user").set({ email_verified: true, timezone: "Asia/Shanghai", locale: "zh-CN" }).where("id", "=", owner.user.id).execute();
@@ -106,7 +107,7 @@ try {
   check("explicit authenticated linking binds the provider to the same identity", linked.headers.get("location")?.endsWith("/account") === true && !!await db.selectFrom("account").where("user_id", "=", owner.user.id).where("provider_id", "=", "google").select("id").executeTakeFirst());
   const afterLink = await callback(await begin("google", collision));
   check("new Google login after linking keeps the original user ID", (await session(afterLink))?.user.id === owner.user.id);
-  const second = await post("sign-up/email", { email: "second-fixture@example.com", password: "fixture-password-123", name: "Another athlete" });
+  const second = await post("sign-up/email", { email: "second-fixture@example.com", password: "fixture-password-123", name: "Another athlete" }, "", undefined, await invitationHeaders(db, "second-fixture@example.com"));
   await callback(await begin("google", collision, cookies(second), true));
   const binding = await db.selectFrom("account").where("provider_id", "=", "google").where("account_id", "=", collision.sub).select("user_id").executeTakeFirst();
   check("another authenticated account cannot steal an already linked identity", binding?.user_id === owner.user.id);
@@ -117,13 +118,26 @@ try {
     const flow = await begin(provider, profile);
     const scopes = new Set((flow.url.searchParams.get("scope") ?? "").split(/[ ,]+/));
     check(`${provider} requests only identity/contact scopes`, [...scopes].every(s => ["openid", "email", "public_profile"].includes(s)) && scopes.size > 0);
-    const response = await callback(flow);
+    const attempt = await callback(flow);
+    check(provider + " cannot create an uninvited identity", !(await session(attempt)) &&
+      !await db.selectFrom("account").select("id").where("provider_id", "=", provider)
+        .where("account_id", "=", profile.sub).executeTakeFirst());
+    // The following row represents a provider-only account predating the gate.
+    const contact = providerIdentity(provider, profile);
+    const { rows: [original] } = await query<{ id: string }>(
+      "insert into app_user (email, email_verified) values ($1, $2) returning id",
+      [contact.email, contact.emailVerified],
+    );
+    await query("insert into account (provider_id, account_id, user_id) values ($1, $2, $3)",
+      [provider, profile.sub, original.id]);
+    const returningFlow = await begin(provider, profile);
+    const response = await callback(returningFlow);
     const first = await session(response);
-    check(`${provider} valid provider proof creates an app session`, !!first);
+    check(`${provider} pre-existing provider account still signs in`, first?.user.id === original.id);
     if (!first) throw Error(`${provider} callback failed: ${response.headers.get("location")}`);
     const returning = await callback(await begin(provider, { ...profile, email: undefined }));
     check(`${provider} returning subject survives an omitted email without a new identity`, (await session(returning))?.user.id === first.user.id);
-    const replay = await callback(flow);
+    const replay = await callback(returningFlow);
     check(`${provider} callback cannot be replayed`, !(await session(replay)));
     const cancelled = await callback(await begin(provider, profile), "access_denied");
     check(`${provider} cancellation does not create a session`, !(await session(cancelled)) && cancelled.headers.get("location")?.includes("social=error") === true);

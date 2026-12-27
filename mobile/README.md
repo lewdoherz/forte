@@ -28,8 +28,11 @@ export in the same fixture without contacting a server.
 
 ### Build metadata
 
-The training calendar candidate is 1.3.0-integration.3 build 13. It follows
-1.3.0-integration.2 build 12 with the same application ID and signing identity.
+The invitation-only candidate is 1.3.0-integration.4 build 14. It follows
+1.3.0-integration.3 build 13 with the same application ID and signing identity.
+Use a server with invitation-only registration and the shared HTTP password
+challenge removed before testing online sign-in. See the
+[server rollout order](../DEPLOYMENT.md#server-and-client-rollout).
 iOS metadata remains at 1.2.3 build 7. The default host is https://forte.lewsherz.org.
 Both platforms include the offline training shell. The web server and database
 run separately. The mobile workflow builds only Android on `feature/training-calendar`
@@ -48,8 +51,8 @@ The hosted service must acknowledge `workoutDiscards` for signed-in offline disc
 
 ## Hong Kong transition
 
-1. **Connect** uses the family password at the private gateway. The app supplies the gateway username. Sign in to Forte separately using your Hong Kong account. The shell keeps the family password in memory for this session and the same-host native sign-in exchange. Do not put passwords into host settings, URLs, JavaScript or build configuration.
-2. **Work offline** opens the bundled training app. You can also launch it in airplane mode. To return to the gateway after declining the prompt, use **Connect** when you have internet access.
+1. **Connect** opens the hosted account sign-in. Existing accounts use their usual credentials. First-time registration needs a single-use invitation for the specified email address.
+2. **Work offline** on the sign-in screen opens the bundled training app on updated clients. Airplane-mode launch still works. Use **Connect** to go online again.
 3. **Previous workouts** on the offline screen lets upgraded installations review device-local guest workouts from the v1.2.2 host. This view is read-only. It does not import workouts, open an account database, resume an old draft or contact Vercel. A new Hong Kong account cannot claim the previous server’s account data. Preserve the old installation and server recovery options until any outstanding private work has been reconciled.
 
 Install an upgrade over an existing Android installation only after checking the package and original signing certificate. Never uninstall, clear storage or use a locally signed debug build to replace the published app. For a pre-release test, use disposable data and an isolated emulator. Verify an offline cold launch both before and after a successful online sign-in, delayed password entry, cancellation, session expiry, reconnect and database row counts after retries. Run `node mobile/verification/previous-workouts.mjs` with Playwright Chromium installed to check the bilingual guest reader.
@@ -62,7 +65,7 @@ Native load, retry and authentication-error strings use Android `values`/`values
 
 Forte Preview on Android is a separate package (`com.lewdoherz.forte.roadmap`). It uses the local debug signing identity, disables WebView debugging and reserves the live `forte://auth/callback` handler for regular Forte. Use email sign-in in Preview. The regular app, its account store and its pending changes stay separate.
 
-On a fresh launch with the family host, Preview starts in the embedded training app. **Connect** opens the hosted site, whose design can differ until a web deployment. Preview authentication uses the selected server. While connected to a real account, changes can synchronize to that account. Use a disposable test environment for write tests.
+On a fresh launch with the Hong Kong host, Preview starts in the embedded training app. **Connect** opens the hosted site, whose design can differ until a web deployment. Preview authentication uses the selected server. While connected to a real account, changes can synchronize to that account. Use a disposable test environment for write tests.
 
 After changing the web UI or sync logic, regenerate the offline package before building either platform. Use the intended `NEXT_PUBLIC_MEDIA_BASE_URL`, build with `bun run build --webpack`, then run `bun run scripts/build-mobile-bundle.ts --skip-next-build` from the repo root. Keep the font license with the static files. Run `bun run verify:recovery`, `bun run verify:service-worker` and `bun run verify:mobile-bundle` in addition to the normal tests. The bundle check opens both packaged HTML files in a fresh Chromium profile with network requests intercepted. It checks the local typeface, exercise picker and workout recovery after reloading. The iOS catalog handler is simulated. Native acceptance still requires WKWebView and a device or simulator.
 
@@ -111,7 +114,7 @@ SDK setup installs current `platform-tools`, not Google's retired `tools` packag
 - `forte-ios-simulator-release`: unsigned Release simulator app ZIP.
 - `forte-ios-device-release-UNSIGNED-NOT-INSTALLABLE`: unsigned Release device app ZIP, not an IPA.
 - `forte-ios-build-logs`: Xcode build logs.
-- `forte-ios-sign-in-smoke` checks the family prompt and both actions for Hong Kong. Custom deployments still require the hosted email and password screen. No family password is supplied to CI. A Retry/error screen fails.
+- `forte-ios-sign-in-smoke` expects Sign in, Email and Password on the hosted form. Retry and load-error screens fail.
 
 The simulator smoke is not authentication, workout, keyboard, physical-device or App Store verification. Consult the release notes for the jobs and runtime checks that actually succeeded for a particular commit.
 
@@ -122,7 +125,7 @@ The simulator smoke is not authentication, workout, keyboard, physical-device or
 - Native safe-area/keyboard layout excludes system bars and the software keyboard. Android system Back uses AndroidX `OnBackPressedDispatcher`; activity recreation retains a same-origin route. iOS supports back gestures. Load/server/process failures offer a generic Retry without exposing credentials.
 - The bundled offline app and hosted site share account-scoped storage within each origin. A fresh install supports guest training offline. Account authentication and synchronization require connectivity.
 - Changing deployment changes the storage origin. Sign-out revokes the web session and clears private web data. Uninstalling removes local data but does not revoke a server session.
-- Rest notifications use the native timer bridge. The gateway and archive add no permissions.
+- Rest notifications use the native timer bridge. The login and archive add no permissions.
 
 ## Android rest alerts
 

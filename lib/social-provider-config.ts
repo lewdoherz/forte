@@ -27,23 +27,23 @@ export function providerIdentity(provider: SocialProviderId, profile: unknown) {
 export const socialProviderOptions: NonNullable<BetterAuthOptions["socialProviders"]> = {
   ...(env.GOOGLE_VERIFIED && env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET ? {
     google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET,
-      disableDefaultScope: true, scope: ["openid", "email"], accessType: "online" as const,
+      disableSignUp: true, disableDefaultScope: true, scope: ["openid", "email"], accessType: "online" as const,
       prompt: "select_account" as const, includeGrantedScopes: false,
       mapProfileToUser: (profile: unknown) => providerIdentity("google", profile) },
   } : {}),
   ...(env.APPLE_VERIFIED && env.APPLE_CLIENT_ID && env.APPLE_CLIENT_SECRET ? {
     apple: { clientId: env.APPLE_CLIENT_ID, clientSecret: env.APPLE_CLIENT_SECRET,
-      disableDefaultScope: true, scope: ["email"],
+      disableSignUp: true, disableDefaultScope: true, scope: ["email"],
       mapProfileToUser: (profile: unknown) => providerIdentity("apple", profile) },
   } : {}),
   ...(env.FACEBOOK_VERIFIED && env.FACEBOOK_CLIENT_ID && env.FACEBOOK_CLIENT_SECRET ? {
     facebook: { clientId: env.FACEBOOK_CLIENT_ID, clientSecret: env.FACEBOOK_CLIENT_SECRET,
-      disableDefaultScope: true, scope: ["public_profile", "email"],
+      disableSignUp: true, disableDefaultScope: true, scope: ["public_profile", "email"],
       mapProfileToUser: (profile: unknown) => providerIdentity("facebook", profile) },
   } : {}),
   ...(env.LINKEDIN_VERIFIED && env.LINKEDIN_CLIENT_ID && env.LINKEDIN_CLIENT_SECRET ? {
     linkedin: { clientId: env.LINKEDIN_CLIENT_ID, clientSecret: env.LINKEDIN_CLIENT_SECRET,
-      disableDefaultScope: true, scope: ["openid", "email"],
+      disableSignUp: true, disableDefaultScope: true, scope: ["openid", "email"],
       mapProfileToUser: (profile: unknown) => providerIdentity("linkedin", profile) },
   } : {}),
 };

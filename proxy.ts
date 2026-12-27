@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-// The outer family gateway needs browser-managed HTTP authentication. The
-// shared offline document must render without an app session or preferences.
+// The shared offline document must render without an app session or preferences.
 export function proxy(request: NextRequest) {
   if (request.method !== "GET" || request.headers.get("x-forte-warm") !== "1") {
     return NextResponse.next();

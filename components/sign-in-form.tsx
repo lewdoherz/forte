@@ -32,9 +32,11 @@ function signInErrorKey(error: unknown): MessageKey {
 
 export function SignInForm({
   providers = [],
+  offlineChoice = false,
   socialError = false,
 }: {
   providers?: SocialProviderId[];
+  offlineChoice?: boolean;
   socialError?: boolean;
 }) {
   const router = useRouter();
@@ -143,6 +145,12 @@ export function SignInForm({
       <Link href="/forgot-password" className="inline-flex min-h-11 items-center text-sm font-medium text-zinc-900 underline">
         {t("auth.forgotPassword.title")}
       </Link>
+
+      {offlineChoice && (
+        <a href="/offline-app?mode=local" className="inline-flex min-h-11 items-center text-sm font-medium underline">
+          {t("auth.signIn.offline")}
+        </a>
+      )}
 
       <p className="text-sm text-zinc-500">
         {t("auth.signIn.noAccount")}{" "}

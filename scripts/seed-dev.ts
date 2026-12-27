@@ -1,3 +1,4 @@
+import { INVITATION_HEADER, manageInvitation } from "../lib/invitations";
 /**
  * Development seed — OPT-IN ONLY.
  *
@@ -105,7 +106,10 @@ async function main(): Promise<void> {
   // Sign up through Better Auth so the demo account has a real credential hash
   // and is genuinely able to sign in.
   const auth = createAuth(db);
+  const invitation = await manageInvitation(db, DEMO_EMAIL, "issue");
+  if (!invitation) throw new Error("Could not invite the demo account.");
   const { user } = await auth.api.signUpEmail({
+    headers: new Headers({ [INVITATION_HEADER]: invitation.code }),
     body: { email: DEMO_EMAIL, password: DEMO_PASSWORD, name: DEMO_NAME },
   });
   await updateUserProfile(db, user.id, { timeZone: DEMO_TIMEZONE });

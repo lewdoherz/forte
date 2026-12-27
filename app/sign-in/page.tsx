@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth-session";
 import { enabledSocialProviders } from "@/lib/auth-server";
@@ -12,6 +13,7 @@ export default async function SignInPage({
   const session = await getSession();
   if (session) redirect("/");
   const query = await searchParams;
+  const offlineChoice = (await headers()).get("user-agent")?.includes("ForteOfflineChoice/1") ?? false;
 
   return (
     <div className="training auth-shell">
@@ -21,7 +23,7 @@ export default async function SignInPage({
         <LanguageSwitcher compact />
       </div>
       <main className="flex min-h-screen items-center justify-center px-4">
-        <SignInForm providers={enabledSocialProviders} socialError={query.social === "error"} />
+        <SignInForm offlineChoice={offlineChoice} providers={enabledSocialProviders} socialError={query.social === "error"} />
       </main>
     </div>
   );

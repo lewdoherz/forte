@@ -1,0 +1,13 @@
+# Replace only this site after the invite-only server passes acceptance.
+forte.lewsherz.org {
+    handle /exercise-videos/* {
+        root * /srv/media
+        file_server
+    }
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up -Authorization
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+}
